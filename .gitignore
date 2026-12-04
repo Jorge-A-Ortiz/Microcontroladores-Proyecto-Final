@@ -1,0 +1,85 @@
+# =============================================================================
+# .gitignore para proyecto embebido (Zephyr / NXP MCUXpresso / CMake)
+# =============================================================================
+
+# --- Directorios de compilación (CMake, Zephyr, MCUXpresso) ------------------
+build/
+build*/
+cmake-build*/
+out/
+bin/
+obj/
+zephyr/
+
+# Archivos generados por compilación embebida
+*.elf
+*.hex
+*.bin
+*.axf
+*.s19
+*.lst
+*.map
+*.o
+*.obj
+*.a
+*.lib
+*.d
+*.srec
+*.srec16
+
+# --- IDE y editores ---------------------------------------------------------
+.vscode/
+.idea/
+*.code-workspace
+.vs/
+
+# Archivos temporales de editores
+*~
+*.swp
+*.swo
+*.swn
+*.bak
+*.tmp
+
+# --- Sistema operativo ------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# --- Logs -------------------------------------------------------------------
+*.log
+*.trace
+
+# --- Zephyr / NXP específicos -----------------------------------------------
+# prj.conf generado, Kconfig cache, etc.
+.prj.conf
+.kconfig/
+.build/
+zephyr/.config
+zephyr/include/generated/
+zephyr/dts/generated/
+
+# MCUXpresso / SDK
+mcux_include.json.generated/
+sdk/
+
+# Copia de trabajo externa / SDK de terceros (no subir al repositorio)
+__repo__/
+
+# --- Entornos virtuales y dependencias --------------------------------------
+venv/
+.env/
+.env.local
+*.env
+node_modules/
+
+# =============================================================================
+# Nota: si usas GitHub, después de crear este archivo ejecuta:
+#   git init
+#   git add .
+#   git commit -m "commit inicial"
+#   git branch -M main
+#   git remote add origin https://github.com/USUARIO/REPOSITORIO.git
+#   git push -u origin main
+# =============================================================================
