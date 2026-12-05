@@ -100,21 +100,16 @@ TICK t_ms=9000
 TICK t_ms=10000
 ```
 
-## Verificación del Hito 2 — Teclado matricial
+## Verificación del Hito 2 — Teclado, LCD y entrada enmascarada
 
 El teclado activa una fila en bajo por cada tick de 1 ms y lee las columnas con pull-up. Las filas inactivas quedan en alta impedancia. El firmware comprueba la matriz completa cada 4 ms y exige al menos 30 ms de estabilidad para reconocer una tecla o volver a aceptar otra después de soltarla. Si detecta varias teclas, espera una liberación estable de toda la matriz.
 
-1. Abrir el monitor serial a 115200 baudios, 8N1, y reiniciar. Se espera `BOOT Hito=2`.
-2. Pulsar y soltar las 16 teclas. Cada una debe generar un único `KEYPAD_PRESS t_ms=... key=...`, según la distribución `123A`, `456B`, `789C`, `*0#D`.
-3. Mantener una tecla presionada dos segundos, soltarla y volver a pulsarla. Debe aparecer un evento por pulsación. Mantener dos teclas y soltar solo una. El teclado debe volver a aceptar pulsaciones después de soltar ambas.
-4. Pulsar SW2 mientras se prueba el teclado. Se deben seguir recibiendo los mensajes `TICK` y `SW2_PRESS`.
+El HD44780 de 16×2 usa el adaptador de la Práctica 2L en `LPI2C3`, a 100 kHz y dirección de 7 bits `0x27`. Las escrituras I2C por interrupción permiten que la consola, SW2 y el teclado sigan funcionando durante la actualización de la pantalla.
 
-Las teclas se muestran en UART para comprobar el cableado en este hito. La captura de credenciales usará una salida enmascarada cuando se integre esa función.
+1. Conectar el LCD a J5, abrir el monitor serial a 115200 baudios, 8N1, y reiniciar. La pantalla muestra `Ingrese codigo` y `Min. 4 digitos`. La consola registra `BOOT Hito=2` y `LCD_READY`.
+2. Probar los dígitos y las letras A–D. Cada uno agrega un asterisco al LCD. Mantener una tecla presionada debe agregar solo uno. Probar dos teclas juntas y confirmar que se aceptan de nuevo después de soltar ambas.
+3. Escribir seis caracteres e intentar agregar un séptimo. Aparece `Maximo 6` y se conservan los seis caracteres anteriores. Pulsar `*` muestra cinco asteriscos. Si se borra el último, vuelve la indicación `Min. 4 digitos`.
+4. Con la entrada vacía, pulsar `#` y comprobar que no aparece una confirmación. Escribir una entrada y pulsar `#`. El LCD muestra `Codigo recibido` y la consola registra `CODE_CONFIRMED` con la longitud de la entrada. El siguiente carácter comienza otra entrada. La comparación con los perfiles y el conteo de intentos se incorporarán en el Hito 4.
+5. Durante la prueba, comprobar que siguen apareciendo `TICK` y los eventos `SW2_PRESS`. Si el LCD se desconecta con el circuito apagado y se vuelve a encender, debe aparecer un único `LCD_ERROR` y la consola debe seguir operativa.
 
-## Verificación del Hito 2 — Pantalla LCD
-
-El HD44780 de 16×2 usa el adaptador de la Práctica 2L en `LPI2C3`, a 100 kHz y dirección de 7 bits `0x27`. La secuencia de inicio y las escrituras avanzan mediante transferencias I2C por interrupción. Si el LCD no responde, la consola emite `LCD_ERROR` y el teclado, SW2 y los mensajes periódicos siguen activos.
-
-1. Conectar el LCD a J5 y reiniciar con el monitor serial abierto. La primera línea debe mostrar `Barrera auto` y la segunda `LCD listo`. La consola debe registrar `LCD_READY` después de enviar ambas líneas.
-2. Pulsar varias teclas y SW2. Comprobar que se siguen recibiendo `KEYPAD_PRESS`, `SW2_PRESS` y `TICK` mientras la pantalla mantiene el mensaje.
-3. Como prueba de fallo, apagar el circuito, desconectar el LCD y volver a encender. Se espera un único `LCD_ERROR` y que los demás eventos sigan disponibles.
+La UART registra el número de caracteres confirmados. El contenido digitado permanece en el búfer de entrada hasta pulsar `#`, cuando se procesa y se limpia.

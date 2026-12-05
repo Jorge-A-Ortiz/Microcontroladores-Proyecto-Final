@@ -8,9 +8,11 @@
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "app.h"
 #include "board.h"
+#include "code_entry.h"
 #include "fsl_clock.h"
 #include "fsl_ctimer.h"
 #include "fsl_gpio.h"
@@ -172,6 +174,15 @@ static bool UpdateButton(button_state_t *button, uint32_t nowMs)
     return false;
 }
 
+static void ShowCodeEntry(uint8_t length)
+{
+    char line[sizeof("Codigo ") + CodeEntryCapacity] = "Codigo ";
+    const size_t prefix = sizeof("Codigo ") - 1U;
+    memset(&line[prefix], '*', length);
+    line[prefix + length] = '\0';
+    Lcd_SetLines("Ingrese codigo", length == 0U ? "Min. 4 digitos" : line);
+}
+
 int main(void)
 {
     BOARD_InitHardware();
@@ -190,7 +201,7 @@ int main(void)
     };
 
     Lcd_Init(0U);
-    Lcd_SetLines("Barrera auto", "LCD listo");
+    ShowCodeEntry(0U);
     StartTimebase();
     QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=2 tick_ms=1 baud=115200\r\n"));
 
@@ -198,8 +209,9 @@ int main(void)
     uint32_t pressCount = 0U;
     uint32_t reportedPresses = 0U;
     uint32_t lastPressMs = 0U;
-    char pendingKey = '\0';
-    uint32_t keyPressedMs = 0U;
+    code_entry_t entry = {0};
+    uint8_t pendingConfirmationLength = 0U;
+    uint32_t confirmationMs = 0U;
     lcd_status_t reportedLcdStatus = LcdPending;
 
     for (;;)
@@ -211,11 +223,22 @@ int main(void)
             lastPressMs = nowMs;
         }
 
-        const char key = Keypad_Poll(nowMs);
-        if (key != '\0')
+        switch (CodeEntry_HandleKey(&entry, Keypad_Poll(nowMs)))
         {
-            pendingKey = key;
-            keyPressedMs = nowMs;
+            case CodeEntryEdited:
+                ShowCodeEntry(entry.length);
+                break;
+            case CodeEntryFull:
+                Lcd_SetLines("Ingrese codigo", "Maximo 6");
+                break;
+            case CodeEntryConfirmed:
+                pendingConfirmationLength = entry.length;
+                confirmationMs = nowMs;
+                CodeEntry_Clear(&entry);
+                Lcd_SetLines("Codigo recibido", "Ingrese codigo");
+                break;
+            case CodeEntryUnchanged:
+                break;
         }
 
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
@@ -227,11 +250,12 @@ int main(void)
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine),
                                    "SW2_PRESS t_ms=%" PRIu32 " count=%" PRIu32 "\r\n", lastPressMs, reportedPresses));
             }
-            else if (pendingKey != '\0')
+            else if (pendingConfirmationLength != 0U)
             {
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                   "KEYPAD_PRESS t_ms=%" PRIu32 " key=%c\r\n", keyPressedMs, pendingKey));
-                pendingKey = '\0';
+                                   "CODE_CONFIRMED t_ms=%" PRIu32 " length=%u\r\n", confirmationMs,
+                                   (unsigned)pendingConfirmationLength));
+                pendingConfirmationLength = 0U;
             }
             else if (lcdStatus != reportedLcdStatus)
             {
