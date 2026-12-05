@@ -17,6 +17,7 @@
 #include "fsl_lpuart.h"
 #include "fsl_port.h"
 #include "fsl_reset.h"
+#include "keypad.h"
 
 enum
 {
@@ -179,6 +180,7 @@ int main(void)
     }
 
     InitButton();
+    Keypad_Init();
     const bool pressedAtBoot = ReadButton();
     button_state_t button = {
         .candidatePressed = pressedAtBoot,
@@ -187,12 +189,14 @@ int main(void)
     };
 
     StartTimebase();
-    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=1 tick_ms=1 baud=115200\r\n"));
+    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=2 tick_ms=1 baud=115200\r\n"));
 
     uint32_t lastReportMs = 0U;
     uint32_t pressCount = 0U;
     uint32_t reportedPresses = 0U;
     uint32_t lastPressMs = 0U;
+    char pendingKey = '\0';
+    uint32_t keyPressedMs = 0U;
 
     for (;;)
     {
@@ -203,6 +207,13 @@ int main(void)
             lastPressMs = nowMs;
         }
 
+        const char key = Keypad_Poll(nowMs);
+        if (key != '\0')
+        {
+            pendingKey = key;
+            keyPressedMs = nowMs;
+        }
+
         if (s_txOffset == s_txLength)
         {
             if (reportedPresses != pressCount)
@@ -210,6 +221,12 @@ int main(void)
                 reportedPresses = pressCount;
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine),
                                    "SW2_PRESS t_ms=%" PRIu32 " count=%" PRIu32 "\r\n", lastPressMs, reportedPresses));
+            }
+            else if (pendingKey != '\0')
+            {
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine),
+                                   "KEYPAD_PRESS t_ms=%" PRIu32 " key=%c\r\n", keyPressedMs, pendingKey));
+                pendingKey = '\0';
             }
             else if ((uint32_t)(nowMs - lastReportMs) >= ReportIntervalMs)
             {

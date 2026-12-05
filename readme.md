@@ -99,3 +99,14 @@ TICK t_ms=8000
 TICK t_ms=9000
 TICK t_ms=10000
 ```
+
+## Verificación del Hito 2 — Teclado matricial
+
+El teclado activa una fila en bajo por cada tick de 1 ms y lee las columnas con pull-up. Las filas inactivas quedan en alta impedancia. El firmware comprueba la matriz completa cada 4 ms y exige al menos 30 ms de estabilidad para reconocer una tecla o volver a aceptar otra después de soltarla. Si detecta varias teclas, espera una liberación estable de toda la matriz.
+
+1. Abrir el monitor serial a 115200 baudios, 8N1, y reiniciar. Se espera `BOOT Hito=2`.
+2. Pulsar y soltar las 16 teclas. Cada una debe generar un único `KEYPAD_PRESS t_ms=... key=...`, según la distribución `123A`, `456B`, `789C`, `*0#D`.
+3. Mantener una tecla presionada dos segundos, soltarla y volver a pulsarla. Debe aparecer un evento por pulsación. Mantener dos teclas y soltar solo una. El teclado debe volver a aceptar pulsaciones después de soltar ambas.
+4. Pulsar SW2 mientras se prueba el teclado. Se deben seguir recibiendo los mensajes `TICK` y `SW2_PRESS`.
+
+Las teclas se muestran en UART para comprobar el cableado en este hito. La captura de credenciales usará una salida enmascarada cuando se integre esa función.
