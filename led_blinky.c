@@ -18,6 +18,7 @@
 #include "fsl_port.h"
 #include "fsl_reset.h"
 #include "keypad.h"
+#include "lcd.h"
 
 enum
 {
@@ -188,6 +189,8 @@ int main(void)
         .observedEdges = s_buttonEdges,
     };
 
+    Lcd_Init(0U);
+    Lcd_SetLines("Barrera auto", "LCD listo");
     StartTimebase();
     QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=2 tick_ms=1 baud=115200\r\n"));
 
@@ -197,6 +200,7 @@ int main(void)
     uint32_t lastPressMs = 0U;
     char pendingKey = '\0';
     uint32_t keyPressedMs = 0U;
+    lcd_status_t reportedLcdStatus = LcdPending;
 
     for (;;)
     {
@@ -214,6 +218,7 @@ int main(void)
             keyPressedMs = nowMs;
         }
 
+        const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
         if (s_txOffset == s_txLength)
         {
             if (reportedPresses != pressCount)
@@ -227,6 +232,12 @@ int main(void)
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine),
                                    "KEYPAD_PRESS t_ms=%" PRIu32 " key=%c\r\n", keyPressedMs, pendingKey));
                 pendingKey = '\0';
+            }
+            else if (lcdStatus != reportedLcdStatus)
+            {
+                reportedLcdStatus = lcdStatus;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "%s t_ms=%" PRIu32 "\r\n",
+                                   lcdStatus == LcdReady ? "LCD_READY" : "LCD_ERROR", nowMs));
             }
             else if ((uint32_t)(nowMs - lastReportMs) >= ReportIntervalMs)
             {

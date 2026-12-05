@@ -110,3 +110,11 @@ El teclado activa una fila en bajo por cada tick de 1 ms y lee las columnas con 
 4. Pulsar SW2 mientras se prueba el teclado. Se deben seguir recibiendo los mensajes `TICK` y `SW2_PRESS`.
 
 Las teclas se muestran en UART para comprobar el cableado en este hito. La captura de credenciales usará una salida enmascarada cuando se integre esa función.
+
+## Verificación del Hito 2 — Pantalla LCD
+
+El HD44780 de 16×2 usa el adaptador de la Práctica 2L en `LPI2C3`, a 100 kHz y dirección de 7 bits `0x27`. La secuencia de inicio y las escrituras avanzan mediante transferencias I2C por interrupción. Si el LCD no responde, la consola emite `LCD_ERROR` y el teclado, SW2 y los mensajes periódicos siguen activos.
+
+1. Conectar el LCD a J5 y reiniciar con el monitor serial abierto. La primera línea debe mostrar `Barrera auto` y la segunda `LCD listo`. La consola debe registrar `LCD_READY` después de enviar ambas líneas.
+2. Pulsar varias teclas y SW2. Comprobar que se siguen recibiendo `KEYPAD_PRESS`, `SW2_PRESS` y `TICK` mientras la pantalla mantiene el mensaje.
+3. Como prueba de fallo, apagar el circuito, desconectar el LCD y volver a encender. Se espera un único `LCD_ERROR` y que los demás eventos sigan disponibles.
