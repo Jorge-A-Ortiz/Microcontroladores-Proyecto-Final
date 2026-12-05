@@ -27,3 +27,12 @@ mcux_add_source(
 mcux_convert_binary(BINARY ${APPLICATION_BINARY_DIR}/${MCUX_SDK_PROJECT_NAME}.bin)
 mcux_add_config_mex_path( PATH ${board} )
 mcux_add_include(INCLUDES . led_blinky)
+
+# The SDK passes its linker script path unquoted. The installed SDK can be in a directory with spaces.
+if(CONFIG_TOOLCHAIN STREQUAL "armgcc")
+    mcux_get_property(board_linker_script "${MCUX_SDK_PROJECT_NAME}_LINKER_PATH")
+    if(board_linker_script MATCHES " ")
+        string(REPLACE "-T ${board_linker_script}" "-T \"${board_linker_script}\""
+               CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+    endif()
+endif()

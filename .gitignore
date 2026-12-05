@@ -6,6 +6,8 @@
 build/
 build*/
 cmake-build*/
+/debug/
+/release/
 out/
 bin/
 obj/

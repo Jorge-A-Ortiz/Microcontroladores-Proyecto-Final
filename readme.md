@@ -67,3 +67,35 @@ El motor recibe 5 V a través del ULN2003. La placa, el controlador, el ultrasó
 | 8 | Validación de P01–P07 en el protoboard y registro de evidencias |
 
 Los mensajes de commit comienzan con `Hito N:`, por ejemplo `Hito 0: Documentar proyecto y cableado base`.
+
+## Verificación del Hito 1
+
+- `CTIMER0` usa FRO12M de 12 MHz sin división en el selector de reloj. El prescaler se configura en 11, lo que deja el contador a 1 MHz. `MATCH0 = 999` produce una interrupción cada 1000 cuentas, equivalente a 1 ms. La interrupción incrementa el contador de milisegundos.
+- `LPUART0` transmite por MCU-Link VCOM a 115200 baudios, 8N1. El firmware imprime `BOOT` al arrancar y `TICK t_ms=...` cada 1000 ms. El bucle principal escribe cada byte cuando la UART puede aceptarlo.
+- SW2 usa `P1_7`, con pull-up y detección de ambos flancos por interrupción. El bucle principal exige 30 ms de estabilidad para reconocer una presión y también para reconocer la liberación. Una presión confirmada emite `SW2_PRESS t_ms=... count=...`.
+
+Para validar en placa, abrir el monitor serial y reiniciar. Comprobar los mensajes `BOOT` y `TICK`, pulsar SW2 cinco veces y mantenerlo presionado dos segundos. Las cinco pulsaciones separadas producen cinco eventos. La pulsación larga produce uno adicional mientras continúan saliendo los mensajes `TICK`.
+
+### Captura de la prueba en placa
+
+En el monitor serial COM3 se observaron cinco pulsaciones separadas y una sexta pulsación mantenida. La pulsación mantenida generó un solo evento, `SW2_PRESS t_ms=6156 count=6`. Los mensajes `TICK` continuaron hasta los 10 s sin eventos SW2 adicionales.
+
+```text
+BOOT Hito=1 tick_ms=1 baud=115200
+TICK t_ms=1000
+SW2_PRESS t_ms=1649 count=1
+TICK t_ms=2000
+SW2_PRESS t_ms=2622 count=2
+TICK t_ms=3000
+SW2_PRESS t_ms=3515 count=3
+TICK t_ms=4000
+SW2_PRESS t_ms=4426 count=4
+SW2_PRESS t_ms=4990 count=5
+TICK t_ms=5000
+TICK t_ms=6000
+SW2_PRESS t_ms=6156 count=6
+TICK t_ms=7000
+TICK t_ms=8000
+TICK t_ms=9000
+TICK t_ms=10000
+```

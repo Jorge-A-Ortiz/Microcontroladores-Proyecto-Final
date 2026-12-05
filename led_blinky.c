@@ -5,39 +5,219 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "board.h"
+#include <inttypes.h>
+#include <stdbool.h>
+#include <stdio.h>
+
 #include "app.h"
+#include "board.h"
+#include "fsl_clock.h"
+#include "fsl_ctimer.h"
+#include "fsl_gpio.h"
+#include "fsl_lpuart.h"
+#include "fsl_port.h"
+#include "fsl_reset.h"
 
-/*******************************************************************************
- * Definitions
- ******************************************************************************/
-
-/*******************************************************************************
- * Prototypes
- ******************************************************************************/
-
-/*******************************************************************************
- * Variables
- ******************************************************************************/
-
-/*******************************************************************************
- * Code
- ******************************************************************************/
-void SysTick_Handler(void)
+enum
 {
-    /* Toggle pin connected to LED */
-    GPIO_PortToggle(BOARD_LED_GPIO, 1u << BOARD_LED_GPIO_PIN);
+    TimerCounterHz = 1000000U,
+    TickHz = 1000U,
+    ButtonDebounceMs = 30U,
+    ReportIntervalMs = 1000U,
+};
+
+static volatile uint32_t s_timeMs;
+static volatile uint32_t s_buttonEdges;
+
+static char s_txLine[80];
+static size_t s_txLength;
+static size_t s_txOffset;
+
+typedef struct
+{
+    bool candidatePressed;
+    bool stablePressed;
+    uint32_t candidateSinceMs;
+    uint32_t observedEdges;
+} button_state_t;
+
+static void TickInterrupt(uint32_t flags)
+{
+    if ((flags & kCTIMER_Match0Flag) != 0U)
+    {
+        ++s_timeMs;
+    }
 }
 
-/*!
- * @brief Main function
- */
+static void StartTimebase(void)
+{
+    static ctimer_callback_t callbacks[] = {TickInterrupt};
+
+    CLOCK_AttachClk(kFRO12M_to_CTIMER0);
+    CLOCK_SetClockDiv(kCLOCK_DivCTIMER0, 1U);
+
+    ctimer_config_t config;
+    CTIMER_GetDefaultConfig(&config);
+    config.prescale = CLOCK_GetCTimerClkFreq(0U) / TimerCounterHz - 1U;
+
+    const ctimer_match_config_t match = {
+        .matchValue = TimerCounterHz / TickHz - 1U,
+        .enableCounterReset = true,
+        .outControl = kCTIMER_Output_NoAction,
+        .enableInterrupt = true,
+    };
+
+    CTIMER_Init(CTIMER0, &config);
+    CTIMER_SetupMatch(CTIMER0, kCTIMER_Match_0, &match);
+    CTIMER_RegisterCallBack(CTIMER0, callbacks, kCTIMER_SingleCallback);
+    EnableIRQ(CTIMER0_IRQn);
+    CTIMER_StartTimer(CTIMER0);
+}
+
+static status_t InitConsole(void)
+{
+    CLOCK_EnableClock(kCLOCK_GatePORT0);
+    RESET_ReleasePeripheralReset(kPORT0_RST_SHIFT_RSTn);
+
+    const port_pin_config_t uartPins = {
+        .mux = kPORT_MuxAlt2,
+        .inputBuffer = kPORT_InputBufferEnable,
+    };
+    PORT_SetPinConfig(PORT0, 3U, &uartPins); /* MCU-Link VCOM TX */
+    PORT_SetPinConfig(PORT0, 2U, &uartPins); /* MCU-Link VCOM RX */
+
+    CLOCK_AttachClk(BOARD_DEBUG_UART_CLK_ATTACH);
+    CLOCK_SetClockDiv(kCLOCK_DivLPUART0, 1U);
+    RESET_PeripheralReset(BOARD_DEBUG_UART_RST);
+
+    lpuart_config_t config;
+    LPUART_GetDefaultConfig(&config);
+    config.baudRate_Bps = 115200U;
+    config.enableTx = true;
+    return LPUART_Init(LPUART0, &config, CLOCK_GetLpuartClkFreq(0U));
+}
+
+static void QueueLine(int length)
+{
+    s_txOffset = 0U;
+    s_txLength = (length > 0 && (size_t)length < sizeof(s_txLine)) ? (size_t)length : 0U;
+}
+
+static void ServiceConsole(void)
+{
+    if (s_txOffset < s_txLength && (LPUART_GetStatusFlags(LPUART0) & kLPUART_TxDataRegEmptyFlag) != 0U)
+    {
+        LPUART_WriteByte(LPUART0, (uint8_t)s_txLine[s_txOffset]);
+        ++s_txOffset;
+    }
+}
+
+void BOARD_SW2_IRQ_HANDLER(void)
+{
+    const uint32_t mask = 1UL << BOARD_SW2_GPIO_PIN;
+    if ((GPIO_GpioGetInterruptFlags(BOARD_SW2_GPIO) & mask) != 0U)
+    {
+        GPIO_GpioClearInterruptFlags(BOARD_SW2_GPIO, mask);
+        ++s_buttonEdges;
+    }
+    SDK_ISR_EXIT_BARRIER;
+}
+
+static void InitButton(void)
+{
+    const port_pin_config_t pin = {
+        .mux = kPORT_MuxAlt0,
+        .pullSelect = kPORT_PullUp,
+        .inputBuffer = kPORT_InputBufferEnable,
+    };
+    const gpio_pin_config_t gpio = {.pinDirection = kGPIO_DigitalInput};
+
+    CLOCK_EnableClock(kCLOCK_GatePORT1);
+    CLOCK_EnableClock(kCLOCK_GateGPIO1);
+    RESET_ReleasePeripheralReset(kPORT1_RST_SHIFT_RSTn);
+    RESET_ReleasePeripheralReset(kGPIO1_RST_SHIFT_RSTn);
+
+    PORT_SetPinConfig(PORT1, BOARD_SW2_GPIO_PIN, &pin);
+    GPIO_PinInit(BOARD_SW2_GPIO, BOARD_SW2_GPIO_PIN, &gpio);
+    GPIO_GpioClearInterruptFlags(BOARD_SW2_GPIO, 1UL << BOARD_SW2_GPIO_PIN);
+    GPIO_SetPinInterruptConfig(BOARD_SW2_GPIO, BOARD_SW2_GPIO_PIN, kGPIO_InterruptEitherEdge);
+    EnableIRQ(BOARD_SW2_IRQ);
+}
+
+static bool ReadButton(void)
+{
+    return GPIO_PinRead(BOARD_SW2_GPIO, BOARD_SW2_GPIO_PIN) == 0U;
+}
+
+static bool UpdateButton(button_state_t *button, uint32_t nowMs)
+{
+    const uint32_t edges = s_buttonEdges;
+    const bool pressed = ReadButton();
+    if (edges != button->observedEdges || pressed != button->candidatePressed)
+    {
+        button->observedEdges = edges;
+        button->candidatePressed = pressed;
+        button->candidateSinceMs = nowMs;
+        return false;
+    }
+
+    if (pressed != button->stablePressed && (uint32_t)(nowMs - button->candidateSinceMs) >= ButtonDebounceMs)
+    {
+        button->stablePressed = pressed;
+        return pressed;
+    }
+
+    return false;
+}
+
 int main(void)
 {
-    /* Board pin init */
     BOARD_InitHardware();
-
-    while (1)
+    if (InitConsole() != kStatus_Success)
     {
+        return 1;
+    }
+
+    InitButton();
+    const bool pressedAtBoot = ReadButton();
+    button_state_t button = {
+        .candidatePressed = pressedAtBoot,
+        .stablePressed = pressedAtBoot,
+        .observedEdges = s_buttonEdges,
+    };
+
+    StartTimebase();
+    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=1 tick_ms=1 baud=115200\r\n"));
+
+    uint32_t lastReportMs = 0U;
+    uint32_t pressCount = 0U;
+    uint32_t reportedPresses = 0U;
+    uint32_t lastPressMs = 0U;
+
+    for (;;)
+    {
+        const uint32_t nowMs = s_timeMs;
+        if (UpdateButton(&button, nowMs))
+        {
+            ++pressCount;
+            lastPressMs = nowMs;
+        }
+
+        if (s_txOffset == s_txLength)
+        {
+            if (reportedPresses != pressCount)
+            {
+                reportedPresses = pressCount;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine),
+                                   "SW2_PRESS t_ms=%" PRIu32 " count=%" PRIu32 "\r\n", lastPressMs, reportedPresses));
+            }
+            else if ((uint32_t)(nowMs - lastReportMs) >= ReportIntervalMs)
+            {
+                lastReportMs += ReportIntervalMs;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "TICK t_ms=%" PRIu32 "\r\n", lastReportMs));
+            }
+        }
+
+        ServiceConsole();
     }
 }
