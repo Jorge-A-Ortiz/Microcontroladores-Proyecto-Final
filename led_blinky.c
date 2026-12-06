@@ -209,6 +209,30 @@ static bool UpdateButton(button_state_t *button, uint32_t nowMs)
     return false;
 }
 
+/* D12 connects all three active-low channels to GPIO3. */
+enum
+{
+    StatusLedRed = 1UL << BOARD_LED_RED_GPIO_PIN,
+    StatusLedGreen = 1UL << BOARD_LED_GREEN_GPIO_PIN,
+    StatusLedBlue = 1UL << BOARD_LED_BLUE_GPIO_PIN,
+    StatusLedMask = StatusLedRed | StatusLedGreen | StatusLedBlue,
+};
+
+static uint32_t StatusLedForCycle(barrier_state_t state, bool locked)
+{
+    switch (state)
+    {
+        case BarrierCode:
+            return locked ? StatusLedRed : StatusLedBlue;
+        case BarrierOpening:
+        case BarrierOpen:
+        case BarrierClosing:
+            return StatusLedGreen;
+        default:
+            return 0U;
+    }
+}
+
 static void ShowLockout(unsigned seconds)
 {
     char line[24];
@@ -259,6 +283,7 @@ int main(void)
     uint32_t pauseStartedMs = 0U;
     uint32_t pausedTotalMs = 0U;
     barrier_state_t barrierState = BarrierReference;
+    uint32_t statusLed = 0U;
     const char *pendingMotorEvent = NULL;
     bool closeCountdownActive = false;
     bool closeCountdownPending = false;
@@ -543,6 +568,14 @@ int main(void)
                     }
                 }
             }
+        }
+
+        const uint32_t nextLed = StatusLedForCycle(barrierState, lockout.failures >= AccessAttemptLimit);
+        if (nextLed != statusLed)
+        {
+            GPIO_PortSet(GPIO3, StatusLedMask & ~nextLed);
+            GPIO_PortClear(GPIO3, nextLed);
+            statusLed = nextLed;
         }
 
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);

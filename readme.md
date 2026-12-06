@@ -193,3 +193,19 @@ Si el objeto vuelve durante la cuenta o se pierde un eco, el plazo sigue corrien
 Pulsar SW2 mientras el motor gira. El eje se detiene en el paso alcanzado y el LCD muestra «Sistema pausado» y «SW2 reanuda». La segunda pulsación recupera la pantalla del ciclo y el motor termina el recorrido en la misma dirección. La UART marca las pulsaciones con «paused=1» y «paused=0» y sigue registrando las mediciones.
 
 Repetir durante el conteo de 3 s y permanecer en pausa más de 3 s. El motor continúa abierto y, al reanudar, espera el tiempo que faltaba. Si el primer despeje se confirma durante la pausa y la zona sigue libre, el conteo empieza al reanudar. La pausa también conserva la entrada parcial y el tiempo restante de bloqueo. Las teclas pulsadas durante la pausa se descartan y el teclado vuelve a aceptar teclas después de confirmar que está liberado.
+
+## Verificación del Hito 7 — LED RGB integrado
+
+Al arrancar y mientras la zona está libre, el LED D12 permanece apagado. Confirmar una detección y comprobar que se enciende el azul mientras el LCD solicita el código. Al ingresar un código válido, el LED pasa a verde durante la apertura, la espera y el cierre. En otro ciclo, introducir cinco códigos incorrectos y comprobar que el LED permanece rojo durante el bloqueo. Pulsar SW2 en una de estas fases y comprobar que el color se conserva durante la pausa.
+
+### Evidencia en placa
+
+Antes de autorizar el acceso, el LED integrado está en azul y la LCD muestra «Carro detectado» y «Min. 4 digitos».
+
+![Detección del carro y LED azul](pruebas/evidencia/hito-7/carro-detectado-led-azul.jpg)
+
+Al aceptar el código, el LED integrado está en verde, la LCD muestra «Acceso aprobado» y se ven encendidos los indicadores del controlador del motor. El operador observó el giro durante la prueba y señaló el cambio de posición visible entre ambas tomas.
+
+![Acceso aprobado, LED verde e indicadores del controlador del motor encendidos](pruebas/evidencia/hito-7/acceso-aprobado-led-verde.jpg)
+
+Queda pendiente la evidencia visual del LED rojo durante el bloqueo.
