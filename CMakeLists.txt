@@ -18,6 +18,7 @@ include(${board}/board_files.cmake)
 
 mcux_add_source(
     SOURCES led_blinky.c
+            led_blinky/access_lockout.c
             led_blinky/access_profiles.c
             led_blinky/code_entry.c
             led_blinky/keypad.c

@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "access_lockout.h"
 #include "access_profiles.h"
 #include "app.h"
 #include "board.h"
@@ -194,6 +195,13 @@ static bool UpdateButton(button_state_t *button, uint32_t nowMs)
     return false;
 }
 
+static void ShowLockout(unsigned seconds)
+{
+    char line[24];
+    (void)snprintf(line, sizeof(line), "Espere %u s", seconds);
+    Lcd_SetLines("Muchos intentos", line);
+}
+
 static void ShowCodeEntry(uint8_t length)
 {
     char line[sizeof("Codigo ") + CodeEntryCapacity] = "Codigo ";
@@ -233,6 +241,9 @@ int main(void)
     uint32_t reportedPresses = 0U;
     uint32_t lastPressMs = 0U;
     code_entry_t entry = {0};
+    access_lockout_t lockout = {0};
+    unsigned displayedLockoutSeconds = 0U;
+    bool waitingAfterLockout = false;
     const char *pendingAccessEvent = NULL;
     uint32_t confirmationMs = 0U;
     access_message_t accessMessage = AccessMessageNone;
@@ -265,7 +276,41 @@ int main(void)
             lastPressMs = nowMs;
         }
 
-        const char key = Keypad_Poll(nowMs);
+        char key = Keypad_Poll(nowMs);
+        if (AccessLockout_Expire(&lockout, nowMs))
+        {
+            pendingAccessEvent = "ACCESS_UNLOCKED";
+            confirmationMs = nowMs;
+            displayedLockoutSeconds = 0U;
+            waitingAfterLockout = echoPresence != PresenceDetected;
+            if (waitingAfterLockout)
+            {
+                Lcd_SetLines("Sin autos", "Esperando...");
+            }
+            else
+            {
+                ShowCodeEntry(0U);
+            }
+        }
+        if (waitingAfterLockout && echoPresence == PresenceDetected)
+        {
+            waitingAfterLockout = false;
+            ShowCodeEntry(0U);
+        }
+        const unsigned lockoutSeconds = AccessLockout_RemainingSeconds(&lockout, nowMs);
+        if (lockoutSeconds != 0U)
+        {
+            if (lockoutSeconds != displayedLockoutSeconds)
+            {
+                ShowLockout(lockoutSeconds);
+                displayedLockoutSeconds = lockoutSeconds;
+            }
+            key = '\0';
+        }
+        if (waitingAfterLockout)
+        {
+            key = '\0';
+        }
         if (accessMessage != AccessMessageNone &&
             (key != '\0' || (accessMessage == AccessMessageInvalid &&
                              (uint32_t)(nowMs - confirmationMs) >= InvalidMessageMs)))
@@ -289,6 +334,7 @@ int main(void)
                 CodeEntry_Clear(&entry);
                 if (profile != NULL)
                 {
+                    lockout = (access_lockout_t){0};
                     char greeting[17];
                     (void)snprintf(greeting, sizeof(greeting), "Hola, %s %s", profile->firstName, profile->lastName);
                     Lcd_SetLines("Acceso aprobado", greeting);
@@ -297,9 +343,22 @@ int main(void)
                 }
                 else
                 {
-                    Lcd_SetLines("Codigo invalido", "Intente de nuevo");
-                    accessMessage = AccessMessageInvalid;
-                    pendingAccessEvent = "ACCESS_DENIED";
+                    if (AccessLockout_RecordFailure(&lockout, nowMs))
+                    {
+                        accessMessage = AccessMessageNone;
+                        displayedLockoutSeconds = AccessLockout_RemainingSeconds(&lockout, nowMs);
+                        ShowLockout(displayedLockoutSeconds);
+                        pendingAccessEvent = "ACCESS_LOCKED";
+                    }
+                    else
+                    {
+                        char attempts[24];
+                        (void)snprintf(attempts, sizeof(attempts), "Intento %u/%u",
+                                       lockout.failures, (unsigned)AccessAttemptLimit);
+                        Lcd_SetLines("Codigo invalido", attempts);
+                        accessMessage = AccessMessageInvalid;
+                        pendingAccessEvent = "ACCESS_DENIED";
+                    }
                 }
                 break;
             }
@@ -349,8 +408,8 @@ int main(void)
             }
             else if (pendingAccessEvent != NULL)
             {
-                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "%s t_ms=%" PRIu32 "\r\n",
-                                   pendingAccessEvent, confirmationMs));
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "%s t_ms=%" PRIu32 " attempts=%u\r\n",
+                                   pendingAccessEvent, confirmationMs, lockout.failures));
                 pendingAccessEvent = NULL;
             }
             else if (lcdStatus != reportedLcdStatus)

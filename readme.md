@@ -154,3 +154,11 @@ El P3T1755 integrado se lee una vez por segundo en LPI2C0 a 100 kHz, dirección 
 Al confirmar con `#`, el firmware compara la entrada completa con los cinco perfiles de la propuesta. Un código registrado muestra `Acceso aprobado` y el saludo en el LCD. Un código incompleto o desconocido muestra `Codigo invalido`. Confirmar en vacío no crea un intento en la consola. Cualquier tecla nueva quita los avisos de acceso. El aviso de código inválido también desaparece por sí solo a los 3 s. El aviso de acceso aprobado se quitará también al completar el cierre de la barrera cuando se integre el ciclo del Hito 6. La UART registra `ACCESS_GRANTED` o `ACCESS_DENIED` y la marca de tiempo de la confirmación.
 
 En placa, confirmar los cinco códigos de demostración y comprobar sus saludos. Incluir uno con cero inicial y otro con letras. Probar también `#` en vacío y una entrada incompleta. Los pasos del Hito 2 que esperaban `CODE_CONFIRMED` corresponden al firmware previo a la validación por perfiles.
+
+## Verificación del Hito 4 — Intentos y bloqueo
+
+Una entrada no vacía rechazada suma un intento, incluso si está incompleta. Una contraseña correcta pone el contador en cero. Retirar el objeto no borra los intentos. El quinto fallo inicia un bloqueo de 30 s. El LCD muestra `Muchos intentos` y los segundos restantes. Durante el bloqueo el teclado se sigue escaneando y las pulsaciones se descartan, mientras la consola y los sensores continúan activos.
+
+Al vencer el bloqueo se reinicia el contador. Con presencia confirmada se vuelve a solicitar el código. Si no hay presencia confirmada, el LCD dice `Sin autos` y espera la detección. En UART, `ACCESS_DENIED`, `ACCESS_LOCKED` y `ACCESS_UNLOCKED` incluyen el conteo de intentos.
+
+Para verificarlo en placa, confirma una entrada vacía, acumula cinco fallos y comprueba que la consola registra el inicio y el fin del bloqueo con una diferencia de 30 s. Durante la espera, pulsa teclas y verifica que no se acepten. Repite con el objeto al final del bloqueo y con la zona libre.
