@@ -50,6 +50,7 @@ static unsigned s_startupIndex;
 static unsigned s_frameIndex;
 static bool s_writing;
 static bool s_pending;
+static bool s_paused;
 static char s_requested[2][LcdColumns];
 static char s_frame[2][LcdColumns];
 
@@ -107,6 +108,12 @@ void Lcd_SetLines(const char *first, const char *second)
             s_requested[line][column] = (*text != '\0') ? *text++ : ' ';
         }
     }
+    s_pending = true;
+}
+
+void Lcd_SetPaused(bool paused)
+{
+    s_paused = paused;
     s_pending = true;
 }
 
@@ -193,7 +200,8 @@ lcd_status_t Lcd_Poll(uint32_t nowMs)
         {
             return s_status;
         }
-        memcpy(s_frame, s_requested, sizeof(s_frame));
+        static const char pauseLines[2][LcdColumns] = {"Sistema pausado ", "SW2 reanuda     "};
+        memcpy(s_frame, s_paused ? pauseLines : s_requested, sizeof(s_frame));
         s_frameIndex = 0U;
         s_writing = true;
         s_pending = false;

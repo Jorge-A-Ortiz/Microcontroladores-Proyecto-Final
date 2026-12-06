@@ -110,6 +110,12 @@ static char AcceptFrame(uint16_t sample, char key, uint32_t nowMs)
     return '\0';
 }
 
+void Keypad_RequireRelease(uint32_t nowMs)
+{
+    s_scan.waitForRelease = true;
+    s_scan.candidateSinceMs = nowMs;
+}
+
 char Keypad_Poll(uint32_t nowMs)
 {
     if ((uint32_t)(nowMs - s_scan.lastRowMs) < RowIntervalMs)

@@ -255,11 +255,15 @@ int main(void)
     uint32_t pressCount = 0U;
     uint32_t reportedPresses = 0U;
     uint32_t lastPressMs = 0U;
+    bool paused = false;
+    uint32_t pauseStartedMs = 0U;
+    uint32_t pausedTotalMs = 0U;
     barrier_state_t barrierState = BarrierReference;
     const char *pendingMotorEvent = NULL;
     bool closeCountdownActive = false;
     bool closeCountdownPending = false;
     uint32_t closeCountdownSinceMs = 0U;
+    uint32_t closeCountdownReportedMs = 0U;
     unsigned displayedCloseSeconds = 0U;
     char greeting[17];
     code_entry_t entry = {0};
@@ -292,165 +296,182 @@ int main(void)
     for (;;)
     {
         const uint32_t nowMs = s_timeMs;
-        if (UpdateButton(&button, nowMs))
+        const bool pauseToggled = UpdateButton(&button, nowMs);
+        if (pauseToggled)
         {
             ++pressCount;
             lastPressMs = nowMs;
+            paused = !paused;
+            if (paused)
+            {
+                pauseStartedMs = nowMs;
+            }
+            else
+            {
+                pausedTotalMs += nowMs - pauseStartedMs;
+                Keypad_RequireRelease(nowMs);
+            }
+            Lcd_SetPaused(paused);
         }
 
-        if (Stepper_Poll(nowMs))
+        /* Motion and access deadlines exclude pauses. Hardware uses real time. */
+        const uint32_t cycleMs = nowMs - pausedTotalMs;
+        char key = Keypad_Poll(nowMs);
+        if (pauseToggled)
         {
-            if (barrierState == BarrierOpening)
+            key = '\0';
+        }
+
+        if (!paused)
+        {
+            if (Stepper_Poll(cycleMs))
             {
-                barrierState = BarrierOpen;
-                pendingMotorEvent = "MOTOR_AT_90";
-                if (!closeCountdownActive && accessMessage != AccessMessageApproved)
+                if (barrierState == BarrierOpening)
+                {
+                    barrierState = BarrierOpen;
+                    pendingMotorEvent = "MOTOR_AT_90";
+                    if (!closeCountdownActive && accessMessage != AccessMessageApproved)
+                    {
+                        Lcd_SetLines("Puede pasar", "Barrera abierta");
+                    }
+                }
+                else if (barrierState == BarrierClosing)
+                {
+                    barrierState = BarrierWaiting;
+                    pendingMotorEvent = "MOTOR_AT_ZERO";
+                    accessMessage = AccessMessageNone;
+                    presence = (presence_detector_t){0};
+                    echoPresence = PresenceUnknown;
+                    Lcd_SetLines("Sin autos", "Esperando...");
+                }
+            }
+
+            if (barrierState == BarrierReference && key == '#')
+            {
+                barrierState = BarrierWaiting;
+                pendingMotorEvent = "MOTOR_REFERENCE";
+                presence = (presence_detector_t){0};
+                echoPresence = PresenceUnknown;
+                Lcd_SetLines("Sin autos", "Esperando...");
+                key = '\0';
+            }
+            else if ((barrierState == BarrierOpening || barrierState == BarrierOpen) &&
+                     accessMessage == AccessMessageApproved && key != '\0')
+            {
+                accessMessage = AccessMessageNone;
+                if (closeCountdownActive)
+                {
+                    displayedCloseSeconds = 0U;
+                }
+                else if (barrierState == BarrierOpening)
+                {
+                    Lcd_SetLines("Abriendo...", "Espere");
+                }
+                else
                 {
                     Lcd_SetLines("Puede pasar", "Barrera abierta");
                 }
             }
-            else if (barrierState == BarrierClosing)
+            if (AccessLockout_Expire(&lockout, cycleMs))
             {
+                pendingAccessEvent = "ACCESS_UNLOCKED";
+                confirmationMs = nowMs;
+                displayedLockoutSeconds = 0U;
                 barrierState = BarrierWaiting;
-                pendingMotorEvent = "MOTOR_AT_ZERO";
-                accessMessage = AccessMessageNone;
                 presence = (presence_detector_t){0};
                 echoPresence = PresenceUnknown;
                 Lcd_SetLines("Sin autos", "Esperando...");
             }
-        }
-
-        char key = Keypad_Poll(nowMs);
-        if (barrierState == BarrierReference && key == '#')
-        {
-            barrierState = BarrierWaiting;
-            pendingMotorEvent = "MOTOR_REFERENCE";
-            presence = (presence_detector_t){0};
-            echoPresence = PresenceUnknown;
-            Lcd_SetLines("Sin autos", "Esperando...");
-            key = '\0';
-        }
-        else if ((barrierState == BarrierOpening || barrierState == BarrierOpen) &&
-                 accessMessage == AccessMessageApproved && key != '\0')
-        {
-            accessMessage = AccessMessageNone;
-            if (closeCountdownActive)
+            if (barrierState == BarrierWaiting && echoPresence == PresenceDetected)
             {
-                displayedCloseSeconds = 0U;
+                barrierState = BarrierCode;
+                ShowCodeEntry(0U);
             }
-            else if (barrierState == BarrierOpening)
+            const unsigned lockoutSeconds = AccessLockout_RemainingSeconds(&lockout, cycleMs);
+            if (lockoutSeconds != 0U)
             {
-                Lcd_SetLines("Abriendo...", "Espere");
+                if (lockoutSeconds != displayedLockoutSeconds)
+                {
+                    ShowLockout(lockoutSeconds);
+                    displayedLockoutSeconds = lockoutSeconds;
+                }
+                key = '\0';
             }
-            else
+            if (barrierState != BarrierCode)
             {
-                Lcd_SetLines("Puede pasar", "Barrera abierta");
+                key = '\0';
             }
-        }
-        if (AccessLockout_Expire(&lockout, nowMs))
-        {
-            pendingAccessEvent = "ACCESS_UNLOCKED";
-            confirmationMs = nowMs;
-            displayedLockoutSeconds = 0U;
-            barrierState = BarrierWaiting;
-            presence = (presence_detector_t){0};
-            echoPresence = PresenceUnknown;
-            Lcd_SetLines("Sin autos", "Esperando...");
-        }
-        if (barrierState == BarrierWaiting && echoPresence == PresenceDetected)
-        {
-            barrierState = BarrierCode;
-            ShowCodeEntry(0U);
-        }
-        const unsigned lockoutSeconds = AccessLockout_RemainingSeconds(&lockout, nowMs);
-        if (lockoutSeconds != 0U)
-        {
-            if (lockoutSeconds != displayedLockoutSeconds)
+            const bool timedMessageExpired =
+                (accessMessage == AccessMessageInvalid || accessMessage == AccessMessageFull) &&
+                (uint32_t)(cycleMs - accessMessageSinceMs) >= AccessMessageMs;
+            const bool dismissWithKey = key != '\0' &&
+                (accessMessage != AccessMessageFull || key == '*' || key == '#');
+            if (accessMessage != AccessMessageNone && (timedMessageExpired || dismissWithKey))
             {
-                ShowLockout(lockoutSeconds);
-                displayedLockoutSeconds = lockoutSeconds;
-            }
-            key = '\0';
-        }
-        if (barrierState != BarrierCode)
-        {
-            key = '\0';
-        }
-        const bool timedMessageExpired =
-            (accessMessage == AccessMessageInvalid || accessMessage == AccessMessageFull) &&
-            (uint32_t)(nowMs - accessMessageSinceMs) >= AccessMessageMs;
-        const bool dismissWithKey = key != '\0' &&
-            (accessMessage != AccessMessageFull || key == '*' || key == '#');
-        if (accessMessage != AccessMessageNone && (timedMessageExpired || dismissWithKey))
-        {
-            accessMessage = AccessMessageNone;
-            ShowCodeEntry(entry.length);
-        }
-
-        switch (CodeEntry_HandleKey(&entry, key))
-        {
-            case CodeEntryEdited:
+                accessMessage = AccessMessageNone;
                 ShowCodeEntry(entry.length);
-                break;
-            case CodeEntryFull:
-                if (accessMessage != AccessMessageFull)
-                {
-                    Lcd_SetLines("Carro detectado", "Maximo 6");
-                    accessMessage = AccessMessageFull;
-                    accessMessageSinceMs = nowMs;
-                }
-                break;
-            case CodeEntryConfirmed:
+            }
+
+            switch (CodeEntry_HandleKey(&entry, key))
             {
-                const access_profile_t *profile = AccessProfiles_Find(entry.value);
-                confirmationMs = nowMs;
-                CodeEntry_Clear(&entry);
-                if (profile != NULL)
-                {
-                    if (!Stepper_Start(MotorQuarterTurnSteps, true, nowMs))
+                case CodeEntryEdited:
+                    ShowCodeEntry(entry.length);
+                    break;
+                case CodeEntryFull:
+                    if (accessMessage != AccessMessageFull)
                     {
-                        Lcd_SetLines("Motor ocupado", "Intente de nuevo");
-                        break;
+                        Lcd_SetLines("Carro detectado", "Maximo 6");
+                        accessMessage = AccessMessageFull;
+                        accessMessageSinceMs = cycleMs;
                     }
-                    barrierState = BarrierOpening;
-                    pendingMotorEvent = "MOTOR_FORWARD";
-                    lockout = (access_lockout_t){0};
-                    closeCountdownActive = echoPresence == PresenceClear;
-                    if (closeCountdownActive)
-                    {
-                        closeCountdownSinceMs = nowMs;
-                        closeCountdownPending = true;
-                    }
-                    displayedCloseSeconds = 0U;
-                    (void)snprintf(greeting, sizeof(greeting), "Hola, %s %s", profile->firstName, profile->lastName);
-                    Lcd_SetLines("Acceso aprobado", greeting);
-                    accessMessage = AccessMessageApproved;
-                    pendingAccessEvent = "ACCESS_GRANTED";
-                }
-                else
+                    break;
+                case CodeEntryConfirmed:
                 {
-                    if (AccessLockout_RecordFailure(&lockout, nowMs))
+                    const access_profile_t *profile = AccessProfiles_Find(entry.value);
+                    confirmationMs = nowMs;
+                    CodeEntry_Clear(&entry);
+                    if (profile != NULL)
                     {
-                        accessMessage = AccessMessageNone;
-                        displayedLockoutSeconds = AccessLockout_RemainingSeconds(&lockout, nowMs);
-                        ShowLockout(displayedLockoutSeconds);
-                        pendingAccessEvent = "ACCESS_LOCKED";
+                        if (!Stepper_Start(MotorQuarterTurnSteps, true, cycleMs))
+                        {
+                            Lcd_SetLines("Motor ocupado", "Intente de nuevo");
+                            break;
+                        }
+                        barrierState = BarrierOpening;
+                        pendingMotorEvent = "MOTOR_FORWARD";
+                        lockout = (access_lockout_t){0};
+                        closeCountdownActive = false;
+                        displayedCloseSeconds = 0U;
+                        (void)snprintf(greeting, sizeof(greeting), "Hola, %s %s", profile->firstName, profile->lastName);
+                        Lcd_SetLines("Acceso aprobado", greeting);
+                        accessMessage = AccessMessageApproved;
+                        pendingAccessEvent = "ACCESS_GRANTED";
                     }
                     else
                     {
-                        char attempts[24];
-                        (void)snprintf(attempts, sizeof(attempts), "Intento %u/%u",
-                                       lockout.failures, (unsigned)AccessAttemptLimit);
-                        Lcd_SetLines("Codigo invalido", attempts);
-                        accessMessage = AccessMessageInvalid;
-                        accessMessageSinceMs = nowMs;
-                        pendingAccessEvent = "ACCESS_DENIED";
+                        if (AccessLockout_RecordFailure(&lockout, cycleMs))
+                        {
+                            accessMessage = AccessMessageNone;
+                            displayedLockoutSeconds = AccessLockout_RemainingSeconds(&lockout, cycleMs);
+                            ShowLockout(displayedLockoutSeconds);
+                            pendingAccessEvent = "ACCESS_LOCKED";
+                        }
+                        else
+                        {
+                            char attempts[24];
+                            (void)snprintf(attempts, sizeof(attempts), "Intento %u/%u",
+                                           lockout.failures, (unsigned)AccessAttemptLimit);
+                            Lcd_SetLines("Codigo invalido", attempts);
+                            accessMessage = AccessMessageInvalid;
+                            accessMessageSinceMs = cycleMs;
+                            pendingAccessEvent = "ACCESS_DENIED";
+                        }
                     }
+                    break;
                 }
-                break;
+                case CodeEntryUnchanged:
+                    break;
             }
-            case CodeEntryUnchanged:
-                break;
         }
 
         if (potReady && Potentiometer_Poll(nowMs, &potSample))
@@ -487,22 +508,23 @@ int main(void)
             }
         }
 
-        if (barrierState == BarrierOpening || barrierState == BarrierOpen)
+        if (!paused && barrierState == BarrierOpen)
         {
             if (!closeCountdownActive && echoPresence == PresenceClear)
             {
                 closeCountdownActive = true;
-                closeCountdownSinceMs = nowMs;
+                closeCountdownSinceMs = cycleMs;
+                closeCountdownReportedMs = nowMs;
                 closeCountdownPending = true;
             }
 
             if (closeCountdownActive)
             {
-                const uint32_t elapsedMs = nowMs - closeCountdownSinceMs;
+                const uint32_t elapsedMs = cycleMs - closeCountdownSinceMs;
                 if (elapsedMs >= CloseDelayMs)
                 {
-                    if (barrierState == BarrierOpen && pendingMotorEvent == NULL &&
-                        Stepper_Start(MotorQuarterTurnSteps, false, nowMs))
+                    if (pendingMotorEvent == NULL &&
+                        Stepper_Start(MotorQuarterTurnSteps, false, cycleMs))
                     {
                         barrierState = BarrierClosing;
                         pendingMotorEvent = "MOTOR_REVERSE";
@@ -530,7 +552,8 @@ int main(void)
             {
                 reportedPresses = pressCount;
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                   "SW2_PRESS t_ms=%" PRIu32 " count=%" PRIu32 "\r\n", lastPressMs, reportedPresses));
+                                   "SW2_PRESS t_ms=%" PRIu32 " count=%" PRIu32 " paused=%u\r\n",
+                                   lastPressMs, reportedPresses, (unsigned)paused));
             }
             else if (pendingMotorEvent != NULL)
             {
@@ -547,7 +570,7 @@ int main(void)
             else if (closeCountdownPending)
             {
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine), "CLOSE_COUNTDOWN t_ms=%" PRIu32 "\r\n",
-                                   closeCountdownSinceMs));
+                                   closeCountdownReportedMs));
                 closeCountdownPending = false;
             }
             else if (lcdStatus != reportedLcdStatus)

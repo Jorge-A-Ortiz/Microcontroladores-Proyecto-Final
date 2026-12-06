@@ -8,7 +8,7 @@ Proyecto final de Microcontroladores de Jorge A. Ortiz. El firmware se desarroll
 2. El HC-SR04 detecta el objeto según el umbral ajustado con el potenciómetro. El LCD solicita una contraseña y el LED RGB se pone azul.
 3. El teclado acepta contraseñas de 4 a 6 caracteres con al menos cuatro dígitos numéricos. Las letras `A–D` son opcionales, `*` borra el último carácter y `#` confirma. Un código válido muestra el saludo del perfil, activa el verde y ordena el giro a 90°, incluso si el objeto ya se retiró.
 4. El quinto intento incorrecto bloquea el teclado durante 30 segundos y activa el LED rojo. Confirmar una entrada vacía no consume un intento.
-5. El primer despeje confirmado inicia una cuenta de 3 segundos. Si el objeto reaparece, el plazo sigue corriendo. El motor vuelve a 0° y se solicita otra contraseña si se confirma presencia. SW2 pausa y reanuda el movimiento y las cuentas.
+5. Una vez que el motor llega a 90°, la zona confirmada libre inicia una cuenta de 3 segundos. Si el objeto reaparece, el plazo sigue corriendo. El motor vuelve a 0° y se solicita otra contraseña si se confirma presencia. SW2 pausa y reanuda el movimiento y las cuentas.
 
 ## Conexiones del protoboard
 
@@ -184,6 +184,12 @@ El umbral se fija al autorizar la entrada de código. Para repetir el ensayo de 
 
 ## Verificación del Hito 6 — Cierre y nueva autorización
 
-Con la barrera abierta y el objeto presente, comprobar que el motor permanece a 90°. Retirar el objeto dejando una superficie de fondo que devuelva un eco fuera del umbral y la histéresis. Al confirmarse la zona libre, la consola registra `CLOSE_COUNTDOWN` y el LCD muestra la cuenta de 3 s. Si la zona ya está confirmada libre al aprobar la contraseña, la cuenta empieza con esa aprobación.
+Con la barrera abierta y el objeto presente, comprobar que el motor permanece a 90°. Retirar el objeto dejando una superficie de fondo que devuelva un eco fuera del umbral y la histéresis. Al confirmarse la zona libre, la consola registra `CLOSE_COUNTDOWN` y el LCD muestra la cuenta de 3 s. Si la zona ya está confirmada libre durante la apertura, comprobar que la cuenta empieza al alcanzar los 90°, cuando la consola registra `MOTOR_AT_90`.
 
 Si el objeto vuelve durante la cuenta o se pierde un eco, el plazo sigue corriendo. Al vencer, el motor inicia el regreso solo después de alcanzar los 90°. La consola registra `MOTOR_REVERSE` y luego `MOTOR_AT_ZERO`. Durante el cierre se ignoran las teclas. Al llegar a 0°, se vuelve a evaluar la zona con el umbral actual. Si se confirma un objeto, el LCD solicita una contraseña nueva. Si la zona queda libre, muestra `Sin autos`.
+
+## Verificación del Hito 6 — Pausa maestra con SW2
+
+Pulsar SW2 mientras el motor gira. El eje se detiene en el paso alcanzado y el LCD muestra «Sistema pausado» y «SW2 reanuda». La segunda pulsación recupera la pantalla del ciclo y el motor termina el recorrido en la misma dirección. La UART marca las pulsaciones con «paused=1» y «paused=0» y sigue registrando las mediciones.
+
+Repetir durante el conteo de 3 s y permanecer en pausa más de 3 s. El motor continúa abierto y, al reanudar, espera el tiempo que faltaba. Si el primer despeje se confirma durante la pausa y la zona sigue libre, el conteo empieza al reanudar. La pausa también conserva la entrada parcial y el tiempo restante de bloqueo. Las teclas pulsadas durante la pausa se descartan y el teclado vuelve a aceptar teclas después de confirmar que está liberado.
