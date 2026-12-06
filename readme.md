@@ -215,3 +215,33 @@ Durante el bloqueo, la LCD muestra «Muchos intentos» y el LED integrado perman
 ### Verificación del brillo verde
 
 El LED verde permanece a brillo fijo durante la apertura, la espera y el cierre. Al empezar la cuenta de 3 s, el brillo baja al 25 % y aumenta progresivamente hasta alcanzar el 100 % al final de la cuenta. Durante la pausa conserva el brillo del momento. Para probarlo, dejar despejar la zona con el eje a 90°, observar el cambio de brillo y pulsar SW2 durante la cuenta para comprobar que el brillo se conserva y que sigue aumentando al reanudar.
+
+### Verificación de la salida DAC
+
+DAC0 arranca en cero e informa la última distancia válida en la salida analógica P2_2 (J2-9). El firmware convierte de forma lineal de 0 a 500 mm al rango de 0 a 4095. A 500 mm o más, escribe 4095. Al perder el eco, conserva el último código.
+
+En el monitor serial, mover el objeto entre dos distancias menores de 50 cm y comprobar que el campo «dac» en las líneas «ECHO» cambia en el mismo sentido que la distancia. Repetir con un eco válido más allá de 50 cm para comprobar la saturación. Al provocar una pérdida de eco, «ECHO_TIMEOUT» muestra el mismo valor «dac» de la última lectura válida. La consola informa el código escrito al DAC. Esta prueba se realiza desde el monitor serial.
+
+#### Resultados del DAC en placa
+
+Las lecturas de 28 y 74 mm produjeron los códigos 229 y 606, respectivamente. Las lecturas de 602 y 748 mm alcanzaron el máximo de 4095. Estos extractos corresponden a pruebas independientes.
+
+```text
+ECHO t_ms=160002 width_us=159 distance_mm=28 state=PRESENCIA threshold_mm=50 temp_mc=34000 dac=229
+ECHO t_ms=62003 width_us=418 distance_mm=74 state=ZONA_LIBRE threshold_mm=50 temp_mc=34000 dac=606
+ECHO t_ms=83205 width_us=3419 distance_mm=602 state=ZONA_LIBRE threshold_mm=50 temp_mc=34000 dac=4095
+ECHO t_ms=20486 width_us=4250 distance_mm=748 state=ZONA_LIBRE threshold_mm=51 temp_mc=34000 dac=4095
+```
+
+En el mismo ciclo, la última lectura válida antes de perder el eco fue de 25 mm. El código 205 se mantuvo en el siguiente aviso de pérdida de eco.
+
+```text
+ECHO t_ms=76562 width_us=140 distance_mm=25 state=ZONA_LIBRE threshold_mm=50 temp_mc=34063 dac=205
+ECHO_TIMEOUT t_ms=78190 state=ZONA_LIBRE threshold_mm=50 dac=205
+```
+
+En un arranque sin lecturas válidas, el aviso mostró el código inicial de cero.
+
+```text
+ECHO_TIMEOUT t_ms=2190 state=DESCONOCIDA threshold_mm=50 dac=0
+```

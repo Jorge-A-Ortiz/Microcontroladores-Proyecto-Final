@@ -17,6 +17,7 @@
 #include "code_entry.h"
 #include "fsl_clock.h"
 #include "fsl_ctimer.h"
+#include "fsl_dac.h"
 #include "fsl_gpio.h"
 #include "fsl_lpuart.h"
 #include "fsl_port.h"
@@ -44,6 +45,10 @@ enum
     GreenPwmHz = 1000U,
     GreenMinimumDuty = 25U,
     GreenFullDuty = 100U,
+    DistanceDacPin = 2U,
+    DistanceDacFullScaleMm = 500U,
+    DistanceDacMaxCode = 4095U,
+    DistanceDacAnalogEnable = 1U << 4U,
 };
 
 typedef enum
@@ -67,7 +72,7 @@ typedef enum
 static volatile uint32_t s_timeMs;
 static volatile uint32_t s_buttonEdges;
 
-static char s_txLine[128];
+static char s_txLine[160];
 static const char *const s_presenceNames[] = {
     [PresenceUnknown] = "DESCONOCIDA",
     [PresenceDetected] = "PRESENCIA",
@@ -275,6 +280,36 @@ static uint32_t StatusLedForCycle(barrier_state_t state, bool locked)
     }
 }
 
+static void InitDistanceDac(void)
+{
+    /* Keypad_Init enables PORT2 before this pin is configured. */
+    const port_pin_config_t pin = {
+        .mux = kPORT_MuxAlt0,
+        .inputBuffer = kPORT_InputBufferDisable,
+    };
+    PORT_SetPinConfig(PORT2, DistanceDacPin, &pin);
+    CLOCK_AttachClk(kFRO12M_to_DAC0);
+    CLOCK_SetClockDiv(kCLOCK_DivDAC0, 1U);
+    RESET_ReleasePeripheralReset(kDAC0_RST_SHIFT_RSTn);
+    SPC0->ACTIVE_CFG1 |= DistanceDacAnalogEnable;
+
+    dac_config_t config;
+    DAC_GetDefaultConfig(&config);
+    DAC_Init(DAC0, &config);
+    DAC_Enable(DAC0, true);
+    DAC_SetData(DAC0, 0U);
+}
+
+static void UpdateDistanceDac(uint32_t distanceMm, bool valid, uint16_t *code)
+{
+    if (valid)
+    {
+        const uint32_t cappedMm = distanceMm < DistanceDacFullScaleMm ? distanceMm : DistanceDacFullScaleMm;
+        *code = (uint16_t)((cappedMm * DistanceDacMaxCode + DistanceDacFullScaleMm / 2U) / DistanceDacFullScaleMm);
+        DAC_SetData(DAC0, *code);
+    }
+}
+
 static void ShowLockout(unsigned seconds)
 {
     char line[24];
@@ -302,6 +337,7 @@ int main(void)
     const bool greenPwmReady = InitGreenPwm();
     InitButton();
     Keypad_Init();
+    InitDistanceDac();
     Ultrasonic_Init();
     Stepper_Init();
     Temperature_Init();
@@ -316,7 +352,7 @@ int main(void)
     Lcd_Init(0U);
     Lcd_SetLines("Alinear cerrado", "Pulse #");
     StartTimebase();
-    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=6 tick_ms=1 baud=115200\r\n"));
+    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=7 tick_ms=1 baud=115200\r\n"));
 
     uint32_t lastReportMs = 0U;
     uint32_t pressCount = 0U;
@@ -347,6 +383,7 @@ int main(void)
     uint32_t echoWidthUs = 0U;
     uint32_t echoTimeMs = 0U;
     uint32_t echoDistanceMm = 0U;
+    uint16_t distanceDacCode = 0U;
     uint16_t echoThresholdMm = 0U;
     presence_detector_t presence = {0};
     presence_state_t echoPresence = PresenceUnknown;
@@ -567,6 +604,7 @@ int main(void)
             echoTimeMs = nowMs;
             echoTemperatureMilliC = temperatureMilliC;
             echoDistanceMm = Ultrasonic_DistanceMm(echoWidthUs, echoTemperatureMilliC);
+            UpdateDistanceDac(echoDistanceMm, echoWidthUs != 0U, &distanceDacCode);
             if (thresholdReady)
             {
                 if (barrierState == BarrierReference || barrierState == BarrierWaiting)
@@ -712,16 +750,17 @@ int main(void)
                 if (echoWidthUs == 0U)
                 {
                     QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                       "ECHO_TIMEOUT t_ms=%" PRIu32 " state=%s threshold_mm=%u\r\n",
-                                       echoTimeMs, s_presenceNames[echoPresence], (unsigned)echoThresholdMm));
+                                       "ECHO_TIMEOUT t_ms=%" PRIu32 " state=%s threshold_mm=%u dac=%u\r\n",
+                                       echoTimeMs, s_presenceNames[echoPresence], (unsigned)echoThresholdMm,
+                                       (unsigned)distanceDacCode));
                 }
                 else
                 {
                     QueueLine(snprintf(s_txLine, sizeof(s_txLine),
                                        "ECHO t_ms=%" PRIu32 " width_us=%" PRIu32 " distance_mm=%" PRIu32
-                                       " state=%s threshold_mm=%u temp_mc=%" PRId32 "\r\n",
+                                       " state=%s threshold_mm=%u temp_mc=%" PRId32 " dac=%u\r\n",
                                        echoTimeMs, echoWidthUs, echoDistanceMm, s_presenceNames[echoPresence],
-                                       (unsigned)echoThresholdMm, echoTemperatureMilliC));
+                                       (unsigned)echoThresholdMm, echoTemperatureMilliC, (unsigned)distanceDacCode));
                 }
             }
             else if (potPending)
