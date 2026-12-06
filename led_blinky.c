@@ -21,6 +21,7 @@
 #include "fsl_reset.h"
 #include "keypad.h"
 #include "lcd.h"
+#include "ultrasonic.h"
 
 enum
 {
@@ -193,6 +194,7 @@ int main(void)
 
     InitButton();
     Keypad_Init();
+    Ultrasonic_Init();
     const bool pressedAtBoot = ReadButton();
     button_state_t button = {
         .candidatePressed = pressedAtBoot,
@@ -203,7 +205,7 @@ int main(void)
     Lcd_Init(0U);
     ShowCodeEntry(0U);
     StartTimebase();
-    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=2 tick_ms=1 baud=115200\r\n"));
+    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=3 tick_ms=1 baud=115200\r\n"));
 
     uint32_t lastReportMs = 0U;
     uint32_t pressCount = 0U;
@@ -213,6 +215,9 @@ int main(void)
     uint8_t pendingConfirmationLength = 0U;
     uint32_t confirmationMs = 0U;
     lcd_status_t reportedLcdStatus = LcdPending;
+    bool echoPending = false;
+    uint32_t echoWidthUs = 0U;
+    uint32_t echoTimeMs = 0U;
 
     for (;;)
     {
@@ -241,6 +246,12 @@ int main(void)
                 break;
         }
 
+        if (Ultrasonic_Poll(nowMs, &echoWidthUs))
+        {
+            echoPending = true;
+            echoTimeMs = nowMs;
+        }
+
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
         if (s_txOffset == s_txLength)
         {
@@ -267,6 +278,20 @@ int main(void)
             {
                 lastReportMs += ReportIntervalMs;
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine), "TICK t_ms=%" PRIu32 "\r\n", lastReportMs));
+            }
+            else if (echoPending)
+            {
+                echoPending = false;
+                if (echoWidthUs == 0U)
+                {
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "ECHO_TIMEOUT t_ms=%" PRIu32 "\r\n", echoTimeMs));
+                }
+                else
+                {
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
+                                       "ECHO t_ms=%" PRIu32 " width_us=%" PRIu32 " distance_mm=%" PRIu32 "\r\n",
+                                       echoTimeMs, echoWidthUs, Ultrasonic_DistanceMm(echoWidthUs)));
+                }
             }
         }
 
