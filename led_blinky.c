@@ -20,6 +20,7 @@
 #include "fsl_gpio.h"
 #include "fsl_lpuart.h"
 #include "fsl_port.h"
+#include "fsl_pwm.h"
 #include "fsl_reset.h"
 #include "keypad.h"
 #include "lcd.h"
@@ -40,6 +41,9 @@ enum
     AccessMessageMs = 3000U,
     MotorQuarterTurnSteps = 1024U,
     CloseDelayMs = 3000U,
+    GreenPwmHz = 1000U,
+    GreenMinimumDuty = 25U,
+    GreenFullDuty = 100U,
 };
 
 typedef enum
@@ -218,6 +222,44 @@ enum
     StatusLedMask = StatusLedRed | StatusLedGreen | StatusLedBlue,
 };
 
+static bool InitGreenPwm(void)
+{
+    CLOCK_EnableClock(kCLOCK_GateFLEXPWM1);
+    RESET_PeripheralReset(kFLEXPWM1_RST_SHIFT_RSTn);
+    CLOCK_EnableClock(kCLOCK_GatePWM1SM2);
+
+    pwm_config_t config;
+    PWM_GetDefaultConfig(&config);
+    config.reloadLogic = kPWM_ReloadPwmFullCycle;
+
+    const pwm_signal_param_t signal = {
+        .pwmChannel = kPWM_PwmB,
+        .level = kPWM_LowTrue,
+        .faultState = kPWM_PwmFaultState0,
+        .pwmchannelenable = true,
+    };
+    if (PWM_Init(FLEXPWM1, kPWM_Module_2, &config) != kStatus_Success ||
+        PWM_SetupPwm(FLEXPWM1, kPWM_Module_2, &signal, 1U, kPWM_EdgeAligned,
+                     GreenPwmHz, CLOCK_GetFreq(kCLOCK_BusClk)) != kStatus_Success)
+    {
+        return false;
+    }
+
+    /* The indicator has no external fault inputs. */
+    PWM_SetupFaultDisableMap(FLEXPWM1, kPWM_Module_2, kPWM_PwmB, kPWM_faultchannel_0, 0U);
+    PWM_SetPwmLdok(FLEXPWM1, kPWM_Control_Module_2, true);
+    PWM_StartTimer(FLEXPWM1, kPWM_Control_Module_2);
+    PORT_SetPinMux(PORT3, BOARD_LED_GREEN_GPIO_PIN, kPORT_MuxAlt7);
+    return true;
+}
+
+static void SetGreenPwmDuty(uint8_t duty)
+{
+    PWM_SetPwmLdok(FLEXPWM1, kPWM_Control_Module_2, false);
+    PWM_UpdatePwmDutycycle(FLEXPWM1, kPWM_Module_2, kPWM_PwmB, kPWM_EdgeAligned, duty);
+    PWM_SetPwmLdok(FLEXPWM1, kPWM_Control_Module_2, true);
+}
+
 static uint32_t StatusLedForCycle(barrier_state_t state, bool locked)
 {
     switch (state)
@@ -257,6 +299,7 @@ int main(void)
         return 1;
     }
 
+    const bool greenPwmReady = InitGreenPwm();
     InitButton();
     Keypad_Init();
     Ultrasonic_Init();
@@ -284,6 +327,7 @@ int main(void)
     uint32_t pausedTotalMs = 0U;
     barrier_state_t barrierState = BarrierReference;
     uint32_t statusLed = 0U;
+    uint8_t greenDuty = 0U;
     const char *pendingMotorEvent = NULL;
     bool closeCountdownActive = false;
     bool closeCountdownPending = false;
@@ -573,9 +617,33 @@ int main(void)
         const uint32_t nextLed = StatusLedForCycle(barrierState, lockout.failures >= AccessAttemptLimit);
         if (nextLed != statusLed)
         {
-            GPIO_PortSet(GPIO3, StatusLedMask & ~nextLed);
-            GPIO_PortClear(GPIO3, nextLed);
+            const uint32_t gpioMask = greenPwmReady ? (StatusLedRed | StatusLedBlue) : StatusLedMask;
+            GPIO_PortSet(GPIO3, gpioMask & ~nextLed);
+            GPIO_PortClear(GPIO3, gpioMask & nextLed);
             statusLed = nextLed;
+        }
+
+        if (greenPwmReady && !paused)
+        {
+            uint8_t nextDuty = 0U;
+            if (nextLed == StatusLedGreen)
+            {
+                nextDuty = GreenFullDuty;
+                if (barrierState == BarrierOpen && closeCountdownActive)
+                {
+                    const uint32_t elapsedMs = cycleMs - closeCountdownSinceMs;
+                    if (elapsedMs < CloseDelayMs)
+                    {
+                        nextDuty = (uint8_t)(GreenMinimumDuty +
+                            (GreenFullDuty - GreenMinimumDuty) * elapsedMs / CloseDelayMs);
+                    }
+                }
+            }
+            if (nextDuty != greenDuty)
+            {
+                SetGreenPwmDuty(nextDuty);
+                greenDuty = nextDuty;
+            }
         }
 
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);

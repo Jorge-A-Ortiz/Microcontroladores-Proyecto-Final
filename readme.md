@@ -37,12 +37,12 @@ El motor recibe 5 V a través del ULN2003. La placa, el controlador, el ultrasó
 | Filas R1–R4 del teclado | `P2_7`, `P2_20`, `P3_11`, `P3_10` | GPIO según el firmware de la práctica. Confirmar el conector de R2 contra el cableado antes de conectarlo |
 | Columnas C1–C4 del teclado | `P3_9`, `P3_8`, `P3_7`, `P3_6` | GPIO con pull-up |
 | Pausa y reanudación | SW2, `P1_7` | Pulsador integrado activo en bajo |
-| LED RGB | Rojo `P3_12`, verde `P3_13`, azul `P3_0` | LED integrado D12. Se prevé `PWM1_B2` (ALT7) para el verde y GPIO para rojo y azul |
+| LED RGB | Rojo `P3_12`, verde `P3_13`, azul `P3_0` | LED integrado D12. Verde por `PWM1_B2` (ALT7) para el verde y GPIO para rojo y azul |
 | Sensor de temperatura | SDA `P0_16`, SCL `P0_17` | P3T1755 integrado en `LPI2C0`, dirección de 7 bits `0x48` |
 | Consola serial | TX `P0_3`, RX `P0_2` | `LPUART0` por MCU-Link VCOM, 115200 baudios, 8N1 y sin control de flujo |
 | Salida de diagnóstico | `P2_2`, J2-9 | `DAC0_OUT` para representar la última distancia válida |
 
-`CTIMER0` se reserva para la base de tiempo de 1 ms y `CTIMER1` para el ultrasónico. El PWM del verde se integrará en un periférico independiente para conservar la configuración de captura de ECHO de la práctica.
+`CTIMER0` se reserva para la base de tiempo de 1 ms y `CTIMER1` para el ultrasónico. El verde usa FlexPWM1 a 1 kHz. La captura de ECHO conserva su temporizador.
 
 ## Compilación y carga
 
@@ -208,4 +208,10 @@ Al aceptar el código, el LED integrado está en verde, la LCD muestra «Acceso 
 
 ![Acceso aprobado, LED verde e indicadores del controlador del motor encendidos](pruebas/evidencia/hito-7/acceso-aprobado-led-verde.jpg)
 
-Queda pendiente la evidencia visual del LED rojo durante el bloqueo.
+Durante el bloqueo, la LCD muestra «Muchos intentos» y el LED integrado permanece rojo. En la foto quedan 11 segundos de espera.
+
+![Bloqueo del teclado con el LED rojo encendido y 11 segundos restantes](pruebas/evidencia/hito-7/bloqueo-led-rojo.jpg)
+
+### Verificación del brillo verde
+
+El LED verde permanece a brillo fijo durante la apertura, la espera y el cierre. Al empezar la cuenta de 3 s, el brillo baja al 25 % y aumenta progresivamente hasta alcanzar el 100 % al final de la cuenta. Durante la pausa conserva el brillo del momento. Para probarlo, dejar despejar la zona con el eje a 90°, observar el cambio de brillo y pulsar SW2 durante la cuenta para comprobar que el brillo se conserva y que sigue aumentando al reanudar.
