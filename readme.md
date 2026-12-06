@@ -162,3 +162,9 @@ Una entrada no vacía rechazada suma un intento, incluso si está incompleta. Un
 Al vencer el bloqueo se reinicia el contador. Con presencia confirmada se vuelve a solicitar el código. Si no hay presencia confirmada, el LCD dice `Sin autos` y espera la detección. En UART, `ACCESS_DENIED`, `ACCESS_LOCKED` y `ACCESS_UNLOCKED` incluyen el conteo de intentos.
 
 Para verificarlo en placa, confirma una entrada vacía, acumula cinco fallos y comprueba que la consola registra el inicio y el fin del bloqueo con una diferencia de 30 s. Durante la espera, pulsa teclas y verifica que no se acepten. Repite con el objeto al final del bloqueo y con la zona libre.
+
+## Verificación del Hito 5 — Giro de prueba del motor
+
+El 28BYJ-48 se controla a través de las entradas IN1 a IN4 del ULN2003 del mapa de conexiones. El firmware usa una secuencia de ocho fases con un semipaso cada 5 ms. Las bobinas quedan desenergizadas al arrancar y después de terminar el recorrido.
+
+Para probar ambos sentidos, alimentar el motor con 5 V y tierra común. Pulsar SW2 una vez y esperar `MOTOR_DONE`. La consola muestra `MOTOR_FORWARD` y el eje gira 64 semipasos. Pulsar SW2 de nuevo para recorrer los mismos pasos en sentido inverso, con el aviso `MOTOR_REVERSE`. Las pulsaciones durante el recorrido se registran por UART sin iniciar otro movimiento. Este recorrido corto sirve para verificar el cableado y la secuencia antes de calibrar las posiciones de 0° y 90°.

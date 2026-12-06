@@ -27,6 +27,7 @@
 #include "presence.h"
 #include "threshold_filter.h"
 #include "temperature.h"
+#include "stepper_motor.h"
 #include "ultrasonic.h"
 
 enum
@@ -37,6 +38,7 @@ enum
     ReportIntervalMs = 1000U,
     FallbackTemperatureMilliC = 20000,
     AccessMessageMs = 3000U,
+    MotorTestSteps = 64U,
 };
 
 typedef enum
@@ -223,6 +225,7 @@ int main(void)
     InitButton();
     Keypad_Init();
     Ultrasonic_Init();
+    Stepper_Init();
     Temperature_Init();
     const bool potReady = Potentiometer_Init();
     const bool pressedAtBoot = ReadButton();
@@ -235,12 +238,14 @@ int main(void)
     Lcd_Init(0U);
     ShowCodeEntry(0U);
     StartTimebase();
-    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=4 tick_ms=1 baud=115200\r\n"));
+    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=5 tick_ms=1 baud=115200\r\n"));
 
     uint32_t lastReportMs = 0U;
     uint32_t pressCount = 0U;
     uint32_t reportedPresses = 0U;
     uint32_t lastPressMs = 0U;
+    bool motorTestForward = true;
+    const char *pendingMotorEvent = NULL;
     code_entry_t entry = {0};
     access_lockout_t lockout = {0};
     unsigned displayedLockoutSeconds = 0U;
@@ -276,6 +281,16 @@ int main(void)
         {
             ++pressCount;
             lastPressMs = nowMs;
+            if (Stepper_Start(MotorTestSteps, motorTestForward, nowMs))
+            {
+                pendingMotorEvent = motorTestForward ? "MOTOR_FORWARD" : "MOTOR_REVERSE";
+                motorTestForward = !motorTestForward;
+            }
+        }
+
+        if (Stepper_Poll(nowMs))
+        {
+            pendingMotorEvent = "MOTOR_DONE";
         }
 
         char key = Keypad_Poll(nowMs);
@@ -416,6 +431,12 @@ int main(void)
                 reportedPresses = pressCount;
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine),
                                    "SW2_PRESS t_ms=%" PRIu32 " count=%" PRIu32 "\r\n", lastPressMs, reportedPresses));
+            }
+            else if (pendingMotorEvent != NULL)
+            {
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "%s t_ms=%" PRIu32 "\r\n",
+                                   pendingMotorEvent, nowMs));
+                pendingMotorEvent = NULL;
             }
             else if (pendingAccessEvent != NULL)
             {

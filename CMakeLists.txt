@@ -27,6 +27,7 @@ mcux_add_source(
             led_blinky/presence.c
             led_blinky/temperature.c
             led_blinky/threshold_filter.c
+            led_blinky/stepper_motor.c
             led_blinky/ultrasonic.c
 )
 
