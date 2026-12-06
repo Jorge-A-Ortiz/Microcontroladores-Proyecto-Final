@@ -144,3 +144,7 @@ Cada conversión nueva del ADC entra en una ventana móvil de ocho muestras. Al 
 Las líneas de eco incluyen `state` y `threshold_mm`. Antes de completar el promedio de ocho muestras, el umbral indica cero y el estado es `DESCONOCIDA`. Tras dos ecos válidos consecutivos a una distancia igual o menor que el umbral se informa `PRESENCIA`. Dos ecos consecutivos a más de 30 mm por encima del umbral confirman `ZONA_LIBRE`. Dentro de la banda o ante un timeout se conserva el estado confirmado y se reinicia la confirmación pendiente.
 
 Para verificarlo, ajusta el umbral con el potenciómetro y acerca un objeto plano. Luego muévelo dentro de la banda y finalmente retíralo hasta una distancia mayor que el umbral más 30 mm. Comprueba las transiciones en el monitor serial.
+
+## Verificación del Hito 3 — Temperatura por I2C
+
+El P3T1755 integrado se lee una vez por segundo en LPI2C0 a 100 kHz, dirección `0x48`. La consola muestra `TEMP t_ms=... temp_mc=...` en milésimas de grado Celsius, por ejemplo `23500` equivale a 23.5 °C. Si falla la lectura o vence el plazo de 20 ms, aparece `TEMP_ERROR` y se intenta leer de nuevo en el siguiente periodo. La distancia conserva por ahora su cálculo con 343 m/s.

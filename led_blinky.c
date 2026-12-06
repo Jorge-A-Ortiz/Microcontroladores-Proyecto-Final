@@ -24,6 +24,7 @@
 #include "potentiometer.h"
 #include "presence.h"
 #include "threshold_filter.h"
+#include "temperature.h"
 #include "ultrasonic.h"
 
 enum
@@ -203,6 +204,7 @@ int main(void)
     InitButton();
     Keypad_Init();
     Ultrasonic_Init();
+    Temperature_Init();
     const bool potReady = Potentiometer_Init();
     const bool pressedAtBoot = ReadButton();
     button_state_t button = {
@@ -238,6 +240,9 @@ int main(void)
     threshold_filter_t thresholdFilter = {0};
     threshold_reading_t thresholdReading = {0};
     bool thresholdReady = false;
+    temperature_event_t tempPending = TemperaturePending;
+    int32_t temperatureMilliC = 0;
+    uint32_t tempTimeMs = 0U;
 
     for (;;)
     {
@@ -285,6 +290,13 @@ int main(void)
             }
         }
 
+        const temperature_event_t tempEvent = Temperature_Poll(nowMs, &temperatureMilliC);
+        if (tempEvent != TemperaturePending)
+        {
+            tempPending = tempEvent;
+            tempTimeMs = nowMs;
+        }
+
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
         if (s_txOffset == s_txLength)
         {
@@ -316,6 +328,20 @@ int main(void)
             {
                 potCalibrationError = false;
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine), "POT_CAL_ERROR\r\n"));
+            }
+            else if (tempPending != TemperaturePending)
+            {
+                if (tempPending == TemperatureSample)
+                {
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
+                                       "TEMP t_ms=%" PRIu32 " temp_mc=%" PRId32 "\r\n",
+                                       tempTimeMs, temperatureMilliC));
+                }
+                else
+                {
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "TEMP_ERROR t_ms=%" PRIu32 "\r\n", tempTimeMs));
+                }
+                tempPending = TemperaturePending;
             }
             else if (echoPending)
             {
