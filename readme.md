@@ -174,3 +174,9 @@ Para probar ambos sentidos, alimentar el motor con 5 V y tierra común. Pulsar S
 Al encender, el LCD muestra `Alinear cerrado` y `Pulse #`. Alinear visualmente el indicador del eje con la marca de cerrado y confirmar con `#` para registrar 0°. En UART aparece `MOTOR_REFERENCE`. Hasta ese momento, SW2 puede registrar pulsaciones pero el eje permanece quieto.
 
 Tras confirmar, pulsar SW2 para avanzar 1024 semipasos y esperar `MOTOR_AT_90`. Pulsar SW2 otra vez para retornar los mismos semipasos y esperar `MOTOR_AT_ZERO`. La posición informada se estima por el número de pasos. Los 1024 semipasos son el punto de partida nominal de un cuarto de vuelta a partir de 4096 por revolución. Comparar el eje con las marcas físicas y ajustar `MotorQuarterTurnSteps` si el giro medido difiere de 90°.
+
+## Verificación del Hito 6 — Detección, autorización y apertura
+
+Con el eje alineado a 0°, confirmar con `#`. El LCD muestra `Sin autos` hasta confirmar presencia y luego solicita la contraseña. Una vez abierta la entrada, retirar el objeto conserva lo escrito. Al confirmar un código válido, el LCD muestra el saludo y el motor gira por sí solo a 90°. UART muestra `ACCESS_GRANTED`, `MOTOR_FORWARD` y `MOTOR_AT_90`. Un código rechazado conserva la posición cerrada.
+
+El umbral se fija al autorizar la entrada de código. Para repetir el ensayo de apertura en esta etapa, preparar otra vez el indicador en la marca de cerrado y arrancar desde la referencia. El cierre automático y la pausa se incorporarán en los siguientes commits.

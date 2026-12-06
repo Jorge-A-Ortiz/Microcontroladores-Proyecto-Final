@@ -51,12 +51,12 @@ typedef enum
 
 typedef enum
 {
-    MotorNeedsReference,
-    MotorAtZero,
-    MotorOpening,
-    MotorAtNinety,
-    MotorClosing,
-} motor_test_state_t;
+    BarrierReference,
+    BarrierWaiting,
+    BarrierCode,
+    BarrierOpening,
+    BarrierOpen,
+} barrier_state_t;
 
 static volatile uint32_t s_timeMs;
 static volatile uint32_t s_buttonEdges;
@@ -220,7 +220,7 @@ static void ShowCodeEntry(uint8_t length)
     const size_t prefix = sizeof("Codigo ") - 1U;
     memset(&line[prefix], '*', length);
     line[prefix + length] = '\0';
-    Lcd_SetLines("Ingrese codigo", length == 0U ? "Min. 4 digitos" : line);
+    Lcd_SetLines("Carro detectado", length == 0U ? "Min. 4 digitos" : line);
 }
 
 int main(void)
@@ -247,18 +247,17 @@ int main(void)
     Lcd_Init(0U);
     Lcd_SetLines("Alinear cerrado", "Pulse #");
     StartTimebase();
-    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=5 tick_ms=1 baud=115200\r\n"));
+    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=6 tick_ms=1 baud=115200\r\n"));
 
     uint32_t lastReportMs = 0U;
     uint32_t pressCount = 0U;
     uint32_t reportedPresses = 0U;
     uint32_t lastPressMs = 0U;
-    motor_test_state_t motorState = MotorNeedsReference;
+    barrier_state_t barrierState = BarrierReference;
     const char *pendingMotorEvent = NULL;
     code_entry_t entry = {0};
     access_lockout_t lockout = {0};
     unsigned displayedLockoutSeconds = 0U;
-    bool waitingAfterLockout = false;
     const char *pendingAccessEvent = NULL;
     uint32_t confirmationMs = 0U;
     access_message_t accessMessage = AccessMessageNone;
@@ -290,53 +289,54 @@ int main(void)
         {
             ++pressCount;
             lastPressMs = nowMs;
-            if (motorState == MotorAtZero && Stepper_Start(MotorQuarterTurnSteps, true, nowMs))
-            {
-                motorState = MotorOpening;
-                pendingMotorEvent = "MOTOR_FORWARD";
-            }
-            else if (motorState == MotorAtNinety && Stepper_Start(MotorQuarterTurnSteps, false, nowMs))
-            {
-                motorState = MotorClosing;
-                pendingMotorEvent = "MOTOR_REVERSE";
-            }
         }
 
-        if (Stepper_Poll(nowMs))
+        if (Stepper_Poll(nowMs) && barrierState == BarrierOpening)
         {
-            motorState = motorState == MotorOpening ? MotorAtNinety : MotorAtZero;
-            pendingMotorEvent = motorState == MotorAtNinety ? "MOTOR_AT_90" : "MOTOR_AT_ZERO";
+            barrierState = BarrierOpen;
+            pendingMotorEvent = "MOTOR_AT_90";
+            if (accessMessage != AccessMessageApproved)
+            {
+                Lcd_SetLines("Puede pasar", "Barrera abierta");
+            }
         }
 
         char key = Keypad_Poll(nowMs);
-        if (motorState == MotorNeedsReference)
+        if (barrierState == BarrierReference && key == '#')
         {
-            if (key == '#')
-            {
-                motorState = MotorAtZero;
-                pendingMotorEvent = "MOTOR_REFERENCE";
-                ShowCodeEntry(0U);
-            }
+            barrierState = BarrierWaiting;
+            pendingMotorEvent = "MOTOR_REFERENCE";
+            presence = (presence_detector_t){0};
+            echoPresence = PresenceUnknown;
+            Lcd_SetLines("Sin autos", "Esperando...");
             key = '\0';
+        }
+        else if ((barrierState == BarrierOpening || barrierState == BarrierOpen) &&
+                 accessMessage == AccessMessageApproved && key != '\0')
+        {
+            accessMessage = AccessMessageNone;
+            if (barrierState == BarrierOpening)
+            {
+                Lcd_SetLines("Abriendo...", "Espere");
+            }
+            else
+            {
+                Lcd_SetLines("Puede pasar", "Barrera abierta");
+            }
         }
         if (AccessLockout_Expire(&lockout, nowMs))
         {
             pendingAccessEvent = "ACCESS_UNLOCKED";
             confirmationMs = nowMs;
             displayedLockoutSeconds = 0U;
-            waitingAfterLockout = echoPresence != PresenceDetected;
-            if (waitingAfterLockout)
-            {
-                Lcd_SetLines("Sin autos", "Esperando...");
-            }
-            else
-            {
-                ShowCodeEntry(0U);
-            }
+            barrierState = BarrierWaiting;
+            presence = (presence_detector_t){0};
+            echoPresence = PresenceUnknown;
+            Lcd_SetLines("Sin autos", "Esperando...");
         }
-        if (waitingAfterLockout && echoPresence == PresenceDetected)
+        if (barrierState == BarrierWaiting && echoPresence == PresenceDetected)
         {
-            waitingAfterLockout = false;
+            barrierState = BarrierCode;
             ShowCodeEntry(0U);
         }
         const unsigned lockoutSeconds = AccessLockout_RemainingSeconds(&lockout, nowMs);
@@ -349,7 +349,7 @@ int main(void)
             }
             key = '\0';
         }
-        if (waitingAfterLockout)
+        if (barrierState != BarrierCode)
         {
             key = '\0';
         }
@@ -372,7 +372,7 @@ int main(void)
             case CodeEntryFull:
                 if (accessMessage != AccessMessageFull)
                 {
-                    Lcd_SetLines("Ingrese codigo", "Maximo 6");
+                    Lcd_SetLines("Carro detectado", "Maximo 6");
                     accessMessage = AccessMessageFull;
                     accessMessageSinceMs = nowMs;
                 }
@@ -384,6 +384,13 @@ int main(void)
                 CodeEntry_Clear(&entry);
                 if (profile != NULL)
                 {
+                    if (!Stepper_Start(MotorQuarterTurnSteps, true, nowMs))
+                    {
+                        Lcd_SetLines("Motor ocupado", "Intente de nuevo");
+                        break;
+                    }
+                    barrierState = BarrierOpening;
+                    pendingMotorEvent = "MOTOR_FORWARD";
                     lockout = (access_lockout_t){0};
                     char greeting[17];
                     (void)snprintf(greeting, sizeof(greeting), "Hola, %s %s", profile->firstName, profile->lastName);
@@ -443,7 +450,10 @@ int main(void)
             echoDistanceMm = Ultrasonic_DistanceMm(echoWidthUs, echoTemperatureMilliC);
             if (thresholdReady)
             {
-                echoThresholdMm = thresholdReading.thresholdMm;
+                if (barrierState == BarrierReference || barrierState == BarrierWaiting)
+                {
+                    echoThresholdMm = thresholdReading.thresholdMm;
+                }
                 echoPresence = Presence_Update(&presence, echoWidthUs != 0U, echoDistanceMm, echoThresholdMm);
             }
         }
