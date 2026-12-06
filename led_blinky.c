@@ -22,6 +22,7 @@
 #include "keypad.h"
 #include "lcd.h"
 #include "potentiometer.h"
+#include "threshold_filter.h"
 #include "ultrasonic.h"
 
 enum
@@ -224,6 +225,9 @@ int main(void)
     bool potPending = false;
     uint16_t potSample = 0U;
     uint32_t potTimeMs = 0U;
+    threshold_filter_t thresholdFilter = {0};
+    threshold_reading_t thresholdReading = {0};
+    bool thresholdReady = false;
 
     for (;;)
     {
@@ -262,6 +266,7 @@ int main(void)
         {
             potPending = true;
             potTimeMs = nowMs;
+            thresholdReady = ThresholdFilter_Add(&thresholdFilter, potSample, &thresholdReading);
         }
 
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
@@ -313,8 +318,19 @@ int main(void)
             else if (potPending)
             {
                 potPending = false;
-                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "POT t_ms=%" PRIu32 " raw=%u\r\n",
-                                   potTimeMs, (unsigned)potSample));
+                if (thresholdReady)
+                {
+                    const unsigned thresholdMm = thresholdReading.thresholdMm;
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
+                                       "POT t_ms=%" PRIu32 " raw=%u avg=%u threshold_cm=%u.%u\r\n",
+                                       potTimeMs, (unsigned)potSample, (unsigned)thresholdReading.averageRaw,
+                                       thresholdMm / 10U, thresholdMm % 10U));
+                }
+                else
+                {
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "POT t_ms=%" PRIu32 " raw=%u\r\n",
+                                       potTimeMs, (unsigned)potSample));
+                }
             }
         }
 

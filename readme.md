@@ -130,3 +130,11 @@ El cursor conectado a J4-2 (`P1_10`) se lee por `ADC1_A8` en modo de 12 bits, co
 1. Abrir el monitor serial a 115200 baudios, 8N1. Deben aparecer líneas `POT t_ms=... raw=...` junto con las lecturas de eco.
 2. Girar el potenciómetro hacia ambos extremos y hacia el centro. El valor debe acercarse a 0 y 4095 en los extremos y quedar entre ambos en el centro. Las marcas de tiempo consecutivas deben diferir aproximadamente en 20 ms.
 3. Comprobar que los mensajes `ECHO`, `TICK` y `SW2_PRESS` siguen activos. Si falla la calibración al arrancar, debe aparecer `POT_CAL_ERROR` y las demás funciones deben seguir operando.
+
+## Verificación del Hito 3 — Promedio y umbral
+
+Cada conversión nueva del ADC entra en una ventana móvil de ocho muestras. Al arrancar se muestran solo los valores crudos hasta completar la ventana. A partir de ahí, cada lectura actualiza el promedio y el umbral candidato de 5 a 30 cm. El cálculo aplica `5 + 25 × promedio / 4095`. Internamente se redondea al milímetro más cercano y el monitor serial muestra centímetros con un decimal.
+
+1. Reiniciar y abrir el monitor serial. Las primeras siete líneas `POT` solo muestran `raw`. En la octava aparecen además `avg` y `threshold_cm`.
+2. Girar el potenciómetro hasta ambos extremos y al centro. Tras dejar cada posición estable durante al menos 160 ms, el umbral debe acercarse a 5.0 cm, 30.0 cm y 17.5 cm, respectivamente.
+3. Cambiar el potenciómetro de un extremo al otro y observar que el promedio y el umbral convergen durante varias muestras. Los mensajes `ECHO`, `TICK` y `SW2_PRESS` deben seguir apareciendo.
