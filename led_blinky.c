@@ -72,7 +72,34 @@ typedef enum
 static volatile uint32_t s_timeMs;
 static volatile uint32_t s_buttonEdges;
 
-static char s_txLine[160];
+enum { ConsoleRxCapacity = 128U, ConsoleCommandLimit = 32U };
+
+typedef enum
+{
+    ConsoleNoCommand,
+    ConsoleStatus,
+    ConsoleStreamOn,
+    ConsoleStreamOff,
+    ConsoleInvalid,
+} console_command_t;
+
+static char s_txLine[256];
+static volatile char s_rxBytes[ConsoleRxCapacity];
+static volatile uint32_t s_rxWrite;
+static volatile uint32_t s_rxRead;
+static volatile bool s_rxLost;
+static char s_command[ConsoleCommandLimit + 1U];
+static unsigned s_commandLength;
+static bool s_discardCommand;
+
+static const char *const s_barrierNames[] = {
+    [BarrierReference] = "REFERENCIA",
+    [BarrierWaiting] = "ESPERA",
+    [BarrierCode] = "CODIGO",
+    [BarrierOpening] = "ABRIENDO",
+    [BarrierOpen] = "ABIERTA",
+    [BarrierClosing] = "CERRANDO",
+};
 static const char *const s_presenceNames[] = {
     [PresenceUnknown] = "DESCONOCIDA",
     [PresenceDetected] = "PRESENCIA",
@@ -142,7 +169,108 @@ static status_t InitConsole(void)
     LPUART_GetDefaultConfig(&config);
     config.baudRate_Bps = 115200U;
     config.enableTx = true;
-    return LPUART_Init(LPUART0, &config, CLOCK_GetLpuartClkFreq(0U));
+    config.enableRx = true;
+    const status_t status = LPUART_Init(LPUART0, &config, CLOCK_GetLpuartClkFreq(0U));
+    if (status == kStatus_Success)
+    {
+        LPUART_EnableInterrupts(LPUART0, kLPUART_RxDataRegFullInterruptEnable);
+        EnableIRQ(BOARD_UART_IRQ);
+    }
+    return status;
+}
+
+void BOARD_UART_IRQ_HANDLER(void)
+{
+    const uint32_t errors = kLPUART_RxOverrunFlag | kLPUART_NoiseErrorFlag |
+                            kLPUART_FramingErrorFlag | kLPUART_ParityErrorFlag;
+    const uint32_t flags = LPUART_GetStatusFlags(LPUART0);
+    if ((flags & errors) != 0U)
+    {
+        s_rxLost = true;
+        (void)LPUART_ClearStatusFlags(LPUART0, flags & errors);
+    }
+
+    if ((flags & kLPUART_RxDataRegFullFlag) != 0U)
+    {
+        const char received = (char)LPUART_ReadByte(LPUART0);
+        const uint32_t write = s_rxWrite;
+        if (write - s_rxRead == ConsoleRxCapacity)
+        {
+            s_rxLost = true;
+        }
+        else
+        {
+            s_rxBytes[write % ConsoleRxCapacity] = received;
+            s_rxWrite = write + 1U;
+        }
+    }
+    SDK_ISR_EXIT_BARRIER;
+}
+
+static console_command_t ParseConsoleByte(char received)
+{
+    if (received == '\r' || received == '\n')
+    {
+        const bool discard = s_discardCommand;
+        s_discardCommand = false;
+        if (!discard && s_commandLength == 0U)
+        {
+            return ConsoleNoCommand;
+        }
+        s_command[s_commandLength] = '\0';
+        s_commandLength = 0U;
+        if (!discard)
+        {
+            if (strcmp(s_command, "STATUS") == 0)
+            {
+                return ConsoleStatus;
+            }
+            if (strcmp(s_command, "STREAM ON") == 0)
+            {
+                return ConsoleStreamOn;
+            }
+            if (strcmp(s_command, "STREAM OFF") == 0)
+            {
+                return ConsoleStreamOff;
+            }
+        }
+        return ConsoleInvalid;
+    }
+
+    if (s_commandLength == ConsoleCommandLimit || received < ' ' || received > '~')
+    {
+        s_discardCommand = true;
+    }
+    if (!s_discardCommand)
+    {
+        s_command[s_commandLength++] = received;
+    }
+    return ConsoleNoCommand;
+}
+
+static console_command_t ReadConsoleCommand(void)
+{
+    const uint32_t irqMask = DisableGlobalIRQ();
+    if (s_rxLost)
+    {
+        s_rxRead = s_rxWrite;
+        s_rxLost = false;
+        s_discardCommand = true;
+    }
+    EnableGlobalIRQ(irqMask);
+
+    while (s_rxRead != s_rxWrite)
+    {
+        const uint32_t read = s_rxRead;
+        const char received = s_rxBytes[read % ConsoleRxCapacity];
+        s_rxRead = read + 1U;
+        const console_command_t command = ParseConsoleByte(received);
+        if (command != ConsoleNoCommand)
+        {
+            return command;
+        }
+    }
+    return ConsoleNoCommand;
 }
 
 static void QueueLine(int length)
@@ -379,25 +507,28 @@ int main(void)
     access_message_t accessMessage = AccessMessageNone;
     uint32_t accessMessageSinceMs = 0U;
     lcd_status_t reportedLcdStatus = LcdPending;
-    bool echoPending = false;
+    bool echoSeen = false;
+    bool echoTimeoutPending = false;
+    bool echoValid = false;
+    bool streamEnabled = true;
+    uint32_t reportedLcdRevision = 0U;
+    presence_state_t reportedPresence = PresenceUnknown;
+    const char *reportedState = NULL;
     uint32_t echoWidthUs = 0U;
-    uint32_t echoTimeMs = 0U;
+    uint32_t echoTimeoutMs = 0U;
+    uint16_t echoTimeoutDacCode = 0U;
     uint32_t echoDistanceMm = 0U;
     uint16_t distanceDacCode = 0U;
     uint16_t echoThresholdMm = 0U;
     presence_detector_t presence = {0};
     presence_state_t echoPresence = PresenceUnknown;
     bool potCalibrationError = !potReady;
-    bool potPending = false;
     uint16_t potSample = 0U;
-    uint32_t potTimeMs = 0U;
     threshold_filter_t thresholdFilter = {0};
     threshold_reading_t thresholdReading = {0};
     bool thresholdReady = false;
     temperature_event_t tempPending = TemperaturePending;
     int32_t temperatureMilliC = FallbackTemperatureMilliC;
-    int32_t echoTemperatureMilliC = FallbackTemperatureMilliC;
-    uint32_t tempTimeMs = 0U;
 
     for (;;)
     {
@@ -421,7 +552,7 @@ int main(void)
         }
 
         /* Motion and access deadlines exclude pauses. Hardware uses real time. */
-        const uint32_t cycleMs = nowMs - pausedTotalMs;
+        const uint32_t cycleMs = (paused ? pauseStartedMs : nowMs) - pausedTotalMs;
         char key = Keypad_Poll(nowMs);
         if (pauseToggled)
         {
@@ -582,8 +713,6 @@ int main(void)
 
         if (potReady && Potentiometer_Poll(nowMs, &potSample))
         {
-            potPending = true;
-            potTimeMs = nowMs;
             thresholdReady = ThresholdFilter_Add(&thresholdFilter, potSample, &thresholdReading);
         }
 
@@ -595,15 +724,19 @@ int main(void)
                 temperatureMilliC = FallbackTemperatureMilliC;
             }
             tempPending = tempEvent;
-            tempTimeMs = nowMs;
         }
 
         if (Ultrasonic_Poll(nowMs, &echoWidthUs))
         {
-            echoPending = true;
-            echoTimeMs = nowMs;
-            echoTemperatureMilliC = temperatureMilliC;
-            echoDistanceMm = Ultrasonic_DistanceMm(echoWidthUs, echoTemperatureMilliC);
+            if (echoWidthUs == 0U && (!echoSeen || echoValid))
+            {
+                echoTimeoutPending = true;
+                echoTimeoutMs = nowMs;
+                echoTimeoutDacCode = distanceDacCode;
+            }
+            echoSeen = true;
+            echoValid = echoWidthUs != 0U;
+            echoDistanceMm = Ultrasonic_DistanceMm(echoWidthUs, temperatureMilliC);
             UpdateDistanceDac(echoDistanceMm, echoWidthUs != 0U, &distanceDacCode);
             if (thresholdReady)
             {
@@ -687,6 +820,11 @@ int main(void)
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
         if (s_txOffset == s_txLength)
         {
+            console_command_t command = ConsoleNoCommand;
+            char lcdLines[2][LcdColumns];
+            const uint32_t lcdRevision = Lcd_GetVisibleLines(lcdLines);
+            const bool locked = lockout.failures >= AccessAttemptLimit;
+            const char *stateName = locked ? "BLOQUEO" : s_barrierNames[barrierState];
             if (reportedPresses != pressCount)
             {
                 reportedPresses = pressCount;
@@ -718,67 +856,71 @@ int main(void)
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine), "%s t_ms=%" PRIu32 "\r\n",
                                    lcdStatus == LcdReady ? "LCD_READY" : "LCD_ERROR", nowMs));
             }
-            else if ((uint32_t)(nowMs - lastReportMs) >= ReportIntervalMs)
+            else if (lcdRevision != reportedLcdRevision)
             {
-                lastReportMs += ReportIntervalMs;
-                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "TICK t_ms=%" PRIu32 "\r\n", lastReportMs));
+                reportedLcdRevision = lcdRevision;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "LCD t_ms=%" PRIu32 " L1=\"%.*s\" L2=\"%.*s\"\r\n",
+                                   nowMs, LcdColumns, lcdLines[0], LcdColumns, lcdLines[1]));
+            }
+            else if (stateName != reportedState || echoPresence != reportedPresence)
+            {
+                reportedState = stateName;
+                reportedPresence = echoPresence;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "STATE t_ms=%" PRIu32 " state=%s presence=%s\r\n",
+                                   nowMs, stateName, s_presenceNames[echoPresence]));
+            }
+            else if (echoTimeoutPending)
+            {
+                echoTimeoutPending = false;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "ECHO_TIMEOUT t_ms=%" PRIu32 " state=%s dac=%u\r\n",
+                                   echoTimeoutMs, s_presenceNames[echoPresence], (unsigned)echoTimeoutDacCode));
             }
             else if (potCalibrationError)
             {
                 potCalibrationError = false;
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine), "POT_CAL_ERROR\r\n"));
             }
-            else if (tempPending != TemperaturePending)
+            else if (tempPending == TemperatureError)
             {
-                if (tempPending == TemperatureSample)
-                {
-                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                       "TEMP t_ms=%" PRIu32 " temp_mc=%" PRId32 "\r\n",
-                                       tempTimeMs, temperatureMilliC));
-                }
-                else
-                {
-                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                       "TEMP_ERROR t_ms=%" PRIu32 " fallback_mc=%d\r\n",
-                                       tempTimeMs, FallbackTemperatureMilliC));
-                }
                 tempPending = TemperaturePending;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "TEMP_ERROR t_ms=%" PRIu32 " fallback_mc=%d\r\n",
+                                   nowMs, FallbackTemperatureMilliC));
             }
-            else if (echoPending)
+            else if ((command = ReadConsoleCommand()) != ConsoleNoCommand && command != ConsoleStatus)
             {
-                echoPending = false;
-                if (echoWidthUs == 0U)
+                if (command == ConsoleInvalid)
                 {
-                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                       "ECHO_TIMEOUT t_ms=%" PRIu32 " state=%s threshold_mm=%u dac=%u\r\n",
-                                       echoTimeMs, s_presenceNames[echoPresence], (unsigned)echoThresholdMm,
-                                       (unsigned)distanceDacCode));
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "ERR\r\n"));
                 }
                 else
                 {
-                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                       "ECHO t_ms=%" PRIu32 " width_us=%" PRIu32 " distance_mm=%" PRIu32
-                                       " state=%s threshold_mm=%u temp_mc=%" PRId32 " dac=%u\r\n",
-                                       echoTimeMs, echoWidthUs, echoDistanceMm, s_presenceNames[echoPresence],
-                                       (unsigned)echoThresholdMm, echoTemperatureMilliC, (unsigned)distanceDacCode));
+                    streamEnabled = command == ConsoleStreamOn;
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "OK STREAM %s\r\n",
+                                       streamEnabled ? "ON" : "OFF"));
                 }
             }
-            else if (potPending)
+            else if (command == ConsoleStatus || (streamEnabled && nowMs - lastReportMs >= ReportIntervalMs))
             {
-                potPending = false;
-                if (thresholdReady)
+                if (command != ConsoleStatus)
                 {
-                    const unsigned thresholdMm = thresholdReading.thresholdMm;
-                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                       "POT t_ms=%" PRIu32 " raw=%u avg=%u threshold_cm=%u.%u\r\n",
-                                       potTimeMs, (unsigned)potSample, (unsigned)thresholdReading.averageRaw,
-                                       thresholdMm / 10U, thresholdMm % 10U));
+                    lastReportMs = nowMs;
                 }
-                else
-                {
-                    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "POT t_ms=%" PRIu32 " raw=%u\r\n",
-                                       potTimeMs, (unsigned)potSample));
-                }
+
+                const bool closingCount = barrierState == BarrierOpen && closeCountdownActive;
+                const uint32_t elapsedMs = cycleMs - closeCountdownSinceMs;
+                const uint32_t closeRemainingMs = closingCount && elapsedMs < CloseDelayMs ? CloseDelayMs - elapsedMs : 0U;
+                const uint32_t lockRemainingMs = locked ? AccessLockout_RemainingMs(&lockout, cycleMs) : 0U;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine),
+                                   "%s t_ms=%" PRIu32 " state=%s paused=%u presence=%s echo=%s d_mm=%" PRId32
+                                   " thr_mm=%u candidate_mm=%u attempts=%u remaining_ms=%" PRIu32
+                                   " pos_steps=%d duty=%u dac=%u raw=%u temp_mc=%" PRId32 "\r\n",
+                                   command == ConsoleStatus ? "STATUS" : "DATA", nowMs, stateName, (unsigned)paused,
+                                   s_presenceNames[echoPresence], echoValid ? "OK" : (echoSeen ? "TIMEOUT" : "PENDING"),
+                                   echoValid ? (int32_t)echoDistanceMm : -1, (unsigned)echoThresholdMm,
+                                   (unsigned)thresholdReading.thresholdMm, lockout.failures,
+                                   locked ? lockRemainingMs : closeRemainingMs,
+                                   barrierState == BarrierReference ? -1 : (int)Stepper_PositionSteps(),
+                                   (unsigned)greenDuty, (unsigned)distanceDacCode, (unsigned)potSample, temperatureMilliC));
             }
         }
 

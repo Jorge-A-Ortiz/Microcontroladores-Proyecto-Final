@@ -14,7 +14,6 @@ enum
     LcdBaudRate = 100000U,
     LcdPowerUpMs = 50U,
     LcdTransferTimeoutMs = 20U,
-    LcdColumns = 16U,
     LcdLineBytes = LcdColumns + 1U,
     LcdFrameBytes = 2U * LcdLineBytes,
     BackpackRegisterSelect = 0x01U,
@@ -53,6 +52,14 @@ static bool s_pending;
 static bool s_paused;
 static char s_requested[2][LcdColumns];
 static char s_frame[2][LcdColumns];
+static char s_visible[2][LcdColumns];
+static uint32_t s_visibleRevision;
+
+uint32_t Lcd_GetVisibleLines(char lines[2][LcdColumns])
+{
+    memcpy(lines, s_visible, sizeof(s_visible));
+    return s_visibleRevision;
+}
 
 static void OnTransferComplete(LPI2C_Type *base, lpi2c_master_handle_t *handle,
                                status_t result, void *userData)
@@ -193,6 +200,11 @@ lcd_status_t Lcd_Poll(uint32_t nowMs)
     {
         s_writing = false;
         s_status = LcdReady;
+        if (s_visibleRevision == 0U || memcmp(s_visible, s_frame, sizeof(s_visible)) != 0)
+        {
+            memcpy(s_visible, s_frame, sizeof(s_visible));
+            ++s_visibleRevision;
+        }
     }
     if (!s_writing)
     {

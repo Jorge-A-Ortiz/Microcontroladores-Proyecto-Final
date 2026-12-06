@@ -21,9 +21,15 @@ static const uint32_t s_phases[PhaseCount] = {
 
 static unsigned s_phase;
 static uint16_t s_remaining;
+static uint16_t s_position;
 static uint32_t s_lastStepMs;
 static bool s_active;
 static bool s_forward;
+
+uint16_t Stepper_PositionSteps(void)
+{
+    return s_position;
+}
 
 void Stepper_Init(void)
 {
@@ -71,6 +77,14 @@ bool Stepper_Poll(uint32_t nowMs)
     const uint32_t outputs = s_phases[s_phase];
     GPIO_PortClear(GPIO3, CoilMask & ~outputs);
     GPIO_PortSet(GPIO3, outputs);
+    if (s_forward)
+    {
+        ++s_position;
+    }
+    else if (s_position != 0U)
+    {
+        --s_position;
+    }
     --s_remaining;
     return false;
 }

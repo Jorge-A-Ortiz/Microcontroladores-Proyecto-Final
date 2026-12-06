@@ -11,6 +11,11 @@ typedef enum
     LcdFailed,
 } lcd_status_t;
 
+enum { LcdColumns = 16U };
+
+/* Returns the last fully written frame and its revision. */
+uint32_t Lcd_GetVisibleLines(char lines[2][LcdColumns]);
+
 void Lcd_Init(uint32_t nowMs);
 
 /* Queues two lines, padded or truncated to the display's 16 columns. */

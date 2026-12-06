@@ -245,3 +245,41 @@ En un arranque sin lecturas válidas, el aviso mostró el código inicial de cer
 ```text
 ECHO_TIMEOUT t_ms=2190 state=DESCONOCIDA threshold_mm=50 dac=0
 ```
+
+### Consola de diagnóstico del Hito 7
+
+La conexión usa 115200 baudios, 8 bits de datos, sin paridad y un bit de parada. Los comandos se escriben en mayúsculas y se envían con CR, LF o CRLF. La recepción por interrupción usa un búfer de 128 bytes. Cada comando admite hasta 32 caracteres.
+
+| Comando | Respuesta |
+| --- | --- |
+| STATUS | Devuelve el estado, pausa, presencia, eco, umbrales, intentos, tiempo restante, posición estimada, ciclo útil verde y código del DAC. |
+| STREAM ON | Activa los muestreos DATA de 1 Hz. El flujo arranca activo. |
+| STREAM OFF | Suspende DATA. Siguen disponibles los comandos, los mensajes LCD y los avisos y eventos del sistema. |
+
+En STATUS y DATA, «d_mm=-1» indica que no hay un eco válido, y «pos_steps=-1» indica que falta confirmar la referencia. La posición se expresa en semipasos desde 0°. «remaining_ms» indica el tiempo activo pendiente del bloqueo o del cierre. «duty» expresa el porcentaje aplicado por el PWM del LED verde. Un fallo persistente de eco genera un aviso al principio de la pérdida. El campo «dac» conserva el código previo.
+
+Para la prueba en placa, enviar STATUS, luego STREAM OFF y confirmar que desaparecen las líneas DATA mientras los cambios visibles del LCD aún se registran. Enviar una orden inválida o una línea de más de 32 caracteres y verificar que se obtiene ERR. Enviar STATUS de nuevo y luego STREAM ON para confirmar que la consola responde y la telemetría vuelve. Las trazas ECHO y POT de las secciones anteriores corresponden a versiones previas del diagnóstico. La telemetría actual reúne la distancia, el DAC y la lectura del potenciómetro en DATA.
+
+#### Resultados de la consola en placa
+
+La telemetría emitió una línea DATA por segundo. Después de STREAM OFF dejaron de emitirse las líneas DATA, mientras seguían apareciendo los eventos de estado, los avisos de eco y los mensajes de la LCD. Estos extractos muestran el resultado con el flujo apagado.
+
+```text
+> STREAM OFF
+OK STREAM OFF
+ECHO_TIMEOUT t_ms=11630 state=ZONA_LIBRE dac=4095
+STATE t_ms=22172 state=CODIGO presence=PRESENCIA
+LCD t_ms=22194 L1="Carro detectado " L2="Min. 4 digitos  "
+> STATUS
+STATUS t_ms=88062 state=CODIGO paused=0 presence=ZONA_LIBRE echo=OK d_mm=597 thr_mm=51 candidate_mm=51 attempts=0 remaining_ms=0 pos_steps=0 duty=0 dac=4095 raw=10 temp_mc=33750
+```
+
+El comando inválido devolvió ERR. La consola aceptó la siguiente orden y reanudó la telemetría.
+
+```text
+> EEEE
+ERR
+> STREAM ON
+OK STREAM ON
+DATA t_ms=144116 state=CODIGO paused=0 presence=ZONA_LIBRE echo=OK d_mm=695 thr_mm=51 candidate_mm=51 attempts=0 remaining_ms=0 pos_steps=0 duty=0 dac=4095 raw=10 temp_mc=33813
+```

@@ -17,19 +17,24 @@ bool AccessLockout_RecordFailure(access_lockout_t *lockout, uint32_t nowMs)
     return false;
 }
 
-unsigned AccessLockout_RemainingSeconds(const access_lockout_t *lockout, uint32_t nowMs)
+uint32_t AccessLockout_RemainingMs(const access_lockout_t *lockout, uint32_t nowMs)
 {
     const uint32_t elapsed = nowMs - lockout->startedMs;
     if (lockout->failures < AccessAttemptLimit || elapsed >= LockoutMs)
     {
         return 0U;
     }
-    return (unsigned)((LockoutMs - elapsed + MillisecondsPerSecond - 1U) / MillisecondsPerSecond);
+    return LockoutMs - elapsed;
+}
+
+unsigned AccessLockout_RemainingSeconds(const access_lockout_t *lockout, uint32_t nowMs)
+{
+    return (unsigned)((AccessLockout_RemainingMs(lockout, nowMs) + MillisecondsPerSecond - 1U) / MillisecondsPerSecond);
 }
 
 bool AccessLockout_Expire(access_lockout_t *lockout, uint32_t nowMs)
 {
-    if (lockout->failures == AccessAttemptLimit && AccessLockout_RemainingSeconds(lockout, nowMs) == 0U)
+    if (lockout->failures == AccessAttemptLimit && AccessLockout_RemainingMs(lockout, nowMs) == 0U)
     {
         *lockout = (access_lockout_t){0};
         return true;
