@@ -21,7 +21,7 @@ El motor, el HC-SR04, el potenciómetro y el LCD conservan los pines y conectore
 | Motor y ULN2003 | IN3 | `P3_14` | J1-11 | Salida GPIO |
 | Motor y ULN2003 | IN4 | `P3_18` | J5-1 | Salida GPIO |
 | HC-SR04 | TRIG | `P3_17` | J1-5 | Salida GPIO |
-| HC-SR04 | ECHO | `P1_6` | J1-3 | Conexión directa. `CT_INP6` hacia `CTIMER1 CAP0/CAP1` mediante INPUTMUX |
+| HC-SR04 | ECHO | `P1_6` | J1-3 | Conexión directa. `CT_INP6` hacia `CTIMER1 CAP0` mediante INPUTMUX |
 | HC-SR04 | VCC / GND | — | 3.3 V / GND de la placa | Alimentación del sensor usado en este montaje |
 | Potenciómetro de 10 kΩ | Cursor | `P1_10` | J4-2 (A0) | `ADC1_A8`. Extremos del potenciómetro a 3.3 V y GND |
 | LCD I2C | SDA | `P3_28` | J5-6 | Conexión directa al adaptador del LCD. `LPI2C3`, dirección de 7 bits `0x27` |
@@ -116,7 +116,7 @@ La UART registra el número de caracteres confirmados. El contenido digitado per
 
 ## Verificación del Hito 3 — Medición del eco
 
-El HC-SR04 recibe un pulso TRIG de 12 µs cada 80 ms. El contador de `CTIMER1` corre a 1 MHz desde FRO12M, con prescaler 11. `CAP0` registra la subida de ECHO y `CAP1` la bajada. El límite de espera es 30 ms desde el disparo. En este paso, la distancia se calcula en milímetros con una velocidad nominal de 343 m/s. La compensación por temperatura se incorporará en otro commit del Hito 3.
+El HC-SR04 recibe un pulso TRIG de 12 µs cada 80 ms. El contador de `CTIMER1` corre a 1 MHz desde FRO12M, con prescaler 11. `CAP0` se arma al terminar TRIG. Captura la subida de ECHO y luego cambia a flanco de bajada en el mismo canal. El límite de espera es 30 ms desde el disparo. En este paso, la distancia se calcula en milímetros con una velocidad nominal de 343 m/s. La compensación por temperatura se incorporará en otro commit del Hito 3.
 
 1. Conectar el sensor con el cableado del mapa y abrir el monitor serial a 115200 baudios, 8N1. Al iniciar se espera `BOOT Hito=3`.
 2. Colocar un objeto plano frente al sensor. Deben aparecer líneas `ECHO t_ms=... width_us=... distance_mm=...`. Al acercar el objeto, disminuyen el ancho del eco y la distancia.

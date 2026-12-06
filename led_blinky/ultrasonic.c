@@ -27,7 +27,7 @@ static void StopMeasurement(uint32_t widthUs)
 {
     CTIMER_StopTimer(CTIMER1);
     CTIMER_EnableRisingEdgeCapture(CTIMER1, kCTIMER_Capture_0, false);
-    CTIMER_EnableFallingEdgeCapture(CTIMER1, kCTIMER_Capture_1, false);
+    CTIMER_EnableFallingEdgeCapture(CTIMER1, kCTIMER_Capture_0, false);
     GPIO_PinWrite(GPIO3, TriggerPin, 0U);
     s_resultUs = widthUs;
     s_ready = true;
@@ -35,33 +35,34 @@ static void StopMeasurement(uint32_t widthUs)
 
 static void OnTimerEvent(uint32_t flags)
 {
-    if ((flags & kCTIMER_Match0Flag) != 0U)
-    {
-        GPIO_PinWrite(GPIO3, TriggerPin, 0U);
-    }
-
-    if ((flags & kCTIMER_Capture0Flag) != 0U && s_riseUs == 0U)
-    {
-        const uint32_t riseUs = CTIMER_GetCaptureValue(CTIMER1, kCTIMER_Capture_0);
-        if (riseUs >= TriggerUs && riseUs < EchoTimeoutUs)
-        {
-            s_riseUs = riseUs;
-        }
-    }
-
-    if ((flags & kCTIMER_Capture1Flag) != 0U && s_riseUs != 0U)
-    {
-        const uint32_t fallUs = CTIMER_GetCaptureValue(CTIMER1, kCTIMER_Capture_1);
-        if (fallUs > s_riseUs && fallUs < EchoTimeoutUs)
-        {
-            StopMeasurement(fallUs - s_riseUs);
-            return;
-        }
-    }
-
     if ((flags & kCTIMER_Match1Flag) != 0U)
     {
         StopMeasurement(0U);
+        return;
+    }
+    if ((flags & kCTIMER_Match0Flag) != 0U)
+    {
+        GPIO_PinWrite(GPIO3, TriggerPin, 0U);
+        CTIMER_SetupCapture(CTIMER1, kCTIMER_Capture_0, kCTIMER_Capture_RiseEdge, true);
+        return;
+    }
+    if ((flags & kCTIMER_Capture0Flag) == 0U)
+    {
+        return;
+    }
+
+    const uint32_t capturedUs = CTIMER_GetCaptureValue(CTIMER1, kCTIMER_Capture_0);
+    if (s_riseUs == 0U)
+    {
+        if (capturedUs >= TriggerUs && capturedUs < EchoTimeoutUs)
+        {
+            s_riseUs = capturedUs;
+            CTIMER_SetupCapture(CTIMER1, kCTIMER_Capture_0, kCTIMER_Capture_FallEdge, true);
+        }
+    }
+    else if (capturedUs > s_riseUs && capturedUs < EchoTimeoutUs)
+    {
+        StopMeasurement(capturedUs - s_riseUs);
     }
 }
 
@@ -78,9 +79,7 @@ void Ultrasonic_Init(void)
 
     CLOCK_EnableClock(kCLOCK_GateINPUTMUX0);
     RESET_ReleasePeripheralReset(kINPUTMUX0_RST_SHIFT_RSTn);
-    /* The same external signal timestamps each edge in a different register. */
     INPUTMUX_AttachSignal(INPUTMUX0, kINPUTMUX_INDEX_CTIMER1CAPTSEL0, kINPUTMUX_CtimerInp6ToTimer1Captsel);
-    INPUTMUX_AttachSignal(INPUTMUX0, kINPUTMUX_INDEX_CTIMER1CAPTSEL1, kINPUTMUX_CtimerInp6ToTimer1Captsel);
 
     CLOCK_AttachClk(kFRO12M_to_CTIMER1);
     CLOCK_SetClockDiv(kCLOCK_DivCTIMER1, 1U);
@@ -125,9 +124,7 @@ bool Ultrasonic_Poll(uint32_t nowMs, uint32_t *widthUs)
     s_riseUs = 0U;
     CTIMER_Reset(CTIMER1);
     CTIMER_ClearStatusFlags(CTIMER1, kCTIMER_Match0Flag | kCTIMER_Match1Flag |
-                                       kCTIMER_Capture0Flag | kCTIMER_Capture1Flag);
-    CTIMER_SetupCapture(CTIMER1, kCTIMER_Capture_0, kCTIMER_Capture_RiseEdge, true);
-    CTIMER_SetupCapture(CTIMER1, kCTIMER_Capture_1, kCTIMER_Capture_FallEdge, true);
+                                       kCTIMER_Capture0Flag);
     GPIO_PinWrite(GPIO3, TriggerPin, 1U);
     CTIMER_StartTimer(CTIMER1);
     return false;
