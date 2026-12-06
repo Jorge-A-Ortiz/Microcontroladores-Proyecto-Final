@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "access_profiles.h"
 #include "app.h"
 #include "board.h"
 #include "code_entry.h"
@@ -34,7 +35,15 @@ enum
     ButtonDebounceMs = 30U,
     ReportIntervalMs = 1000U,
     FallbackTemperatureMilliC = 20000,
+    InvalidMessageMs = 3000U,
 };
+
+typedef enum
+{
+    AccessMessageNone,
+    AccessMessageApproved,
+    AccessMessageInvalid,
+} access_message_t;
 
 static volatile uint32_t s_timeMs;
 static volatile uint32_t s_buttonEdges;
@@ -217,15 +226,16 @@ int main(void)
     Lcd_Init(0U);
     ShowCodeEntry(0U);
     StartTimebase();
-    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=3 tick_ms=1 baud=115200\r\n"));
+    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=4 tick_ms=1 baud=115200\r\n"));
 
     uint32_t lastReportMs = 0U;
     uint32_t pressCount = 0U;
     uint32_t reportedPresses = 0U;
     uint32_t lastPressMs = 0U;
     code_entry_t entry = {0};
-    uint8_t pendingConfirmationLength = 0U;
+    const char *pendingAccessEvent = NULL;
     uint32_t confirmationMs = 0U;
+    access_message_t accessMessage = AccessMessageNone;
     lcd_status_t reportedLcdStatus = LcdPending;
     bool echoPending = false;
     uint32_t echoWidthUs = 0U;
@@ -255,7 +265,16 @@ int main(void)
             lastPressMs = nowMs;
         }
 
-        switch (CodeEntry_HandleKey(&entry, Keypad_Poll(nowMs)))
+        const char key = Keypad_Poll(nowMs);
+        if (accessMessage != AccessMessageNone &&
+            (key != '\0' || (accessMessage == AccessMessageInvalid &&
+                             (uint32_t)(nowMs - confirmationMs) >= InvalidMessageMs)))
+        {
+            accessMessage = AccessMessageNone;
+            ShowCodeEntry(entry.length);
+        }
+
+        switch (CodeEntry_HandleKey(&entry, key))
         {
             case CodeEntryEdited:
                 ShowCodeEntry(entry.length);
@@ -264,11 +283,26 @@ int main(void)
                 Lcd_SetLines("Ingrese codigo", "Maximo 6");
                 break;
             case CodeEntryConfirmed:
-                pendingConfirmationLength = entry.length;
+            {
+                const access_profile_t *profile = AccessProfiles_Find(entry.value);
                 confirmationMs = nowMs;
                 CodeEntry_Clear(&entry);
-                Lcd_SetLines("Codigo recibido", "Ingrese codigo");
+                if (profile != NULL)
+                {
+                    char greeting[17];
+                    (void)snprintf(greeting, sizeof(greeting), "Hola, %s %s", profile->firstName, profile->lastName);
+                    Lcd_SetLines("Acceso aprobado", greeting);
+                    accessMessage = AccessMessageApproved;
+                    pendingAccessEvent = "ACCESS_GRANTED";
+                }
+                else
+                {
+                    Lcd_SetLines("Codigo invalido", "Intente de nuevo");
+                    accessMessage = AccessMessageInvalid;
+                    pendingAccessEvent = "ACCESS_DENIED";
+                }
                 break;
+            }
             case CodeEntryUnchanged:
                 break;
         }
@@ -313,12 +347,11 @@ int main(void)
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine),
                                    "SW2_PRESS t_ms=%" PRIu32 " count=%" PRIu32 "\r\n", lastPressMs, reportedPresses));
             }
-            else if (pendingConfirmationLength != 0U)
+            else if (pendingAccessEvent != NULL)
             {
-                QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                   "CODE_CONFIRMED t_ms=%" PRIu32 " length=%u\r\n", confirmationMs,
-                                   (unsigned)pendingConfirmationLength));
-                pendingConfirmationLength = 0U;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "%s t_ms=%" PRIu32 "\r\n",
+                                   pendingAccessEvent, confirmationMs));
+                pendingAccessEvent = NULL;
             }
             else if (lcdStatus != reportedLcdStatus)
             {

@@ -148,3 +148,9 @@ Para verificarlo, ajusta el umbral con el potenciómetro y acerca un objeto plan
 ## Verificación del Hito 3 — Temperatura por I2C
 
 El P3T1755 integrado se lee una vez por segundo en LPI2C0 a 100 kHz, dirección `0x48`. La consola muestra `TEMP t_ms=... temp_mc=...` en milésimas de grado Celsius, por ejemplo `23500` equivale a 23.5 °C. Si falla la lectura o vence el plazo de 20 ms, aparece `TEMP_ERROR` y se intenta leer de nuevo en el siguiente periodo. Las lecturas válidas de ECHO muestran `temp_mc` con la temperatura aplicada a la distancia. Antes de la primera lectura válida de temperatura o ante un fallo I2C se aplican 20 °C. En caso de fallo, UART muestra `TEMP_ERROR ... fallback_mc=20000`. La histéresis usa la distancia compensada.
+
+## Verificación del Hito 4 — Perfiles y saludo
+
+Al confirmar con `#`, el firmware compara la entrada completa con los cinco perfiles de la propuesta. Un código registrado muestra `Acceso aprobado` y el saludo en el LCD. Un código incompleto o desconocido muestra `Codigo invalido`. Confirmar en vacío no crea un intento en la consola. Cualquier tecla nueva quita los avisos de acceso. El aviso de código inválido también desaparece por sí solo a los 3 s. El aviso de acceso aprobado se quitará también al completar el cierre de la barrera cuando se integre el ciclo del Hito 6. La UART registra `ACCESS_GRANTED` o `ACCESS_DENIED` y la marca de tiempo de la confirmación.
+
+En placa, confirmar los cinco códigos de demostración y comprobar sus saludos. Incluir uno con cero inicial y otro con letras. Probar también `#` en vacío y una entrada incompleta. Los pasos del Hito 2 que esperaban `CODE_CONFIRMED` corresponden al firmware previo a la validación por perfiles.
