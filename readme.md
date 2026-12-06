@@ -116,7 +116,7 @@ La UART registra el número de caracteres confirmados. El contenido digitado per
 
 ## Verificación del Hito 3 — Medición del eco
 
-El HC-SR04 recibe un pulso TRIG de 12 µs cada 80 ms. El contador de `CTIMER1` corre a 1 MHz desde FRO12M, con prescaler 11. `CAP0` se arma al terminar TRIG. Captura la subida de ECHO y luego cambia a flanco de bajada en el mismo canal. El límite de espera es 30 ms desde el disparo. En este paso, la distancia se calcula en milímetros con una velocidad nominal de 343 m/s. La compensación por temperatura se incorporará en otro commit del Hito 3.
+El HC-SR04 recibe un pulso TRIG de 12 µs cada 80 ms. El contador de `CTIMER1` corre a 1 MHz desde FRO12M, con prescaler 11. `CAP0` se arma al terminar TRIG. Captura la subida de ECHO y luego cambia a flanco de bajada en el mismo canal. El límite de espera es 30 ms desde el disparo. La distancia se calcula en milímetros con la temperatura indicada en cada lectura de eco.
 
 1. Conectar el sensor con el cableado del mapa y abrir el monitor serial a 115200 baudios, 8N1. Al iniciar se espera `BOOT Hito=3`.
 2. Colocar un objeto plano frente al sensor. Deben aparecer líneas `ECHO t_ms=... width_us=... distance_mm=...`. Al acercar el objeto, disminuyen el ancho del eco y la distancia.
@@ -147,4 +147,4 @@ Para verificarlo, ajusta el umbral con el potenciómetro y acerca un objeto plan
 
 ## Verificación del Hito 3 — Temperatura por I2C
 
-El P3T1755 integrado se lee una vez por segundo en LPI2C0 a 100 kHz, dirección `0x48`. La consola muestra `TEMP t_ms=... temp_mc=...` en milésimas de grado Celsius, por ejemplo `23500` equivale a 23.5 °C. Si falla la lectura o vence el plazo de 20 ms, aparece `TEMP_ERROR` y se intenta leer de nuevo en el siguiente periodo. La distancia conserva por ahora su cálculo con 343 m/s.
+El P3T1755 integrado se lee una vez por segundo en LPI2C0 a 100 kHz, dirección `0x48`. La consola muestra `TEMP t_ms=... temp_mc=...` en milésimas de grado Celsius, por ejemplo `23500` equivale a 23.5 °C. Si falla la lectura o vence el plazo de 20 ms, aparece `TEMP_ERROR` y se intenta leer de nuevo en el siguiente periodo. Las lecturas válidas de ECHO muestran `temp_mc` con la temperatura aplicada a la distancia. Antes de la primera lectura válida de temperatura o ante un fallo I2C se aplican 20 °C. En caso de fallo, UART muestra `TEMP_ERROR ... fallback_mc=20000`. La histéresis usa la distancia compensada.

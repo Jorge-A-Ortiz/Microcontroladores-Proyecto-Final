@@ -130,8 +130,10 @@ bool Ultrasonic_Poll(uint32_t nowMs, uint32_t *widthUs)
     return false;
 }
 
-uint32_t Ultrasonic_DistanceMm(uint32_t widthUs)
+uint32_t Ultrasonic_DistanceMm(uint32_t widthUs, int32_t temperatureMilliC)
 {
-    /* Round the round-trip time at a nominal 343 m/s to the nearest mm. */
-    return (widthUs * 343U + 1000U) / 2000U;
+    /* c = 331.3 + 0.606 * T in m/s, expressed here in micrometers per second. */
+    const int64_t speedUmPerSecond = INT64_C(331300000) + INT64_C(606) * temperatureMilliC;
+    const int64_t roundTripUmUs = (int64_t)widthUs * speedUmPerSecond;
+    return (uint32_t)((roundTripUmUs + INT64_C(1000000000)) / INT64_C(2000000000));
 }

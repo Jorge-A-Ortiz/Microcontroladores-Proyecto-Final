@@ -33,12 +33,13 @@ enum
     TickHz = 1000U,
     ButtonDebounceMs = 30U,
     ReportIntervalMs = 1000U,
+    FallbackTemperatureMilliC = 20000,
 };
 
 static volatile uint32_t s_timeMs;
 static volatile uint32_t s_buttonEdges;
 
-static char s_txLine[112];
+static char s_txLine[128];
 static const char *const s_presenceNames[] = {
     [PresenceUnknown] = "DESCONOCIDA",
     [PresenceDetected] = "PRESENCIA",
@@ -241,7 +242,8 @@ int main(void)
     threshold_reading_t thresholdReading = {0};
     bool thresholdReady = false;
     temperature_event_t tempPending = TemperaturePending;
-    int32_t temperatureMilliC = 0;
+    int32_t temperatureMilliC = FallbackTemperatureMilliC;
+    int32_t echoTemperatureMilliC = FallbackTemperatureMilliC;
     uint32_t tempTimeMs = 0U;
 
     for (;;)
@@ -278,23 +280,28 @@ int main(void)
             thresholdReady = ThresholdFilter_Add(&thresholdFilter, potSample, &thresholdReading);
         }
 
+        const temperature_event_t tempEvent = Temperature_Poll(nowMs, &temperatureMilliC);
+        if (tempEvent != TemperaturePending)
+        {
+            if (tempEvent == TemperatureError)
+            {
+                temperatureMilliC = FallbackTemperatureMilliC;
+            }
+            tempPending = tempEvent;
+            tempTimeMs = nowMs;
+        }
+
         if (Ultrasonic_Poll(nowMs, &echoWidthUs))
         {
             echoPending = true;
             echoTimeMs = nowMs;
-            echoDistanceMm = Ultrasonic_DistanceMm(echoWidthUs);
+            echoTemperatureMilliC = temperatureMilliC;
+            echoDistanceMm = Ultrasonic_DistanceMm(echoWidthUs, echoTemperatureMilliC);
             if (thresholdReady)
             {
                 echoThresholdMm = thresholdReading.thresholdMm;
                 echoPresence = Presence_Update(&presence, echoWidthUs != 0U, echoDistanceMm, echoThresholdMm);
             }
-        }
-
-        const temperature_event_t tempEvent = Temperature_Poll(nowMs, &temperatureMilliC);
-        if (tempEvent != TemperaturePending)
-        {
-            tempPending = tempEvent;
-            tempTimeMs = nowMs;
         }
 
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
@@ -339,7 +346,9 @@ int main(void)
                 }
                 else
                 {
-                    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "TEMP_ERROR t_ms=%" PRIu32 "\r\n", tempTimeMs));
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
+                                       "TEMP_ERROR t_ms=%" PRIu32 " fallback_mc=%d\r\n",
+                                       tempTimeMs, FallbackTemperatureMilliC));
                 }
                 tempPending = TemperaturePending;
             }
@@ -356,9 +365,9 @@ int main(void)
                 {
                     QueueLine(snprintf(s_txLine, sizeof(s_txLine),
                                        "ECHO t_ms=%" PRIu32 " width_us=%" PRIu32 " distance_mm=%" PRIu32
-                                       " state=%s threshold_mm=%u\r\n",
+                                       " state=%s threshold_mm=%u temp_mc=%" PRId32 "\r\n",
                                        echoTimeMs, echoWidthUs, echoDistanceMm, s_presenceNames[echoPresence],
-                                       (unsigned)echoThresholdMm));
+                                       (unsigned)echoThresholdMm, echoTemperatureMilliC));
                 }
             }
             else if (potPending)
