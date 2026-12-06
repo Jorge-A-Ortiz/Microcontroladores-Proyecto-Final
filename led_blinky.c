@@ -22,6 +22,7 @@
 #include "keypad.h"
 #include "lcd.h"
 #include "potentiometer.h"
+#include "presence.h"
 #include "threshold_filter.h"
 #include "ultrasonic.h"
 
@@ -36,7 +37,12 @@ enum
 static volatile uint32_t s_timeMs;
 static volatile uint32_t s_buttonEdges;
 
-static char s_txLine[80];
+static char s_txLine[112];
+static const char *const s_presenceNames[] = {
+    [PresenceUnknown] = "DESCONOCIDA",
+    [PresenceDetected] = "PRESENCIA",
+    [PresenceClear] = "ZONA_LIBRE",
+};
 static size_t s_txLength;
 static size_t s_txOffset;
 
@@ -221,6 +227,10 @@ int main(void)
     bool echoPending = false;
     uint32_t echoWidthUs = 0U;
     uint32_t echoTimeMs = 0U;
+    uint32_t echoDistanceMm = 0U;
+    uint16_t echoThresholdMm = 0U;
+    presence_detector_t presence = {0};
+    presence_state_t echoPresence = PresenceUnknown;
     bool potCalibrationError = !potReady;
     bool potPending = false;
     uint16_t potSample = 0U;
@@ -256,17 +266,23 @@ int main(void)
                 break;
         }
 
-        if (Ultrasonic_Poll(nowMs, &echoWidthUs))
-        {
-            echoPending = true;
-            echoTimeMs = nowMs;
-        }
-
         if (potReady && Potentiometer_Poll(nowMs, &potSample))
         {
             potPending = true;
             potTimeMs = nowMs;
             thresholdReady = ThresholdFilter_Add(&thresholdFilter, potSample, &thresholdReading);
+        }
+
+        if (Ultrasonic_Poll(nowMs, &echoWidthUs))
+        {
+            echoPending = true;
+            echoTimeMs = nowMs;
+            echoDistanceMm = Ultrasonic_DistanceMm(echoWidthUs);
+            if (thresholdReady)
+            {
+                echoThresholdMm = thresholdReading.thresholdMm;
+                echoPresence = Presence_Update(&presence, echoWidthUs != 0U, echoDistanceMm, echoThresholdMm);
+            }
         }
 
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
@@ -306,13 +322,17 @@ int main(void)
                 echoPending = false;
                 if (echoWidthUs == 0U)
                 {
-                    QueueLine(snprintf(s_txLine, sizeof(s_txLine), "ECHO_TIMEOUT t_ms=%" PRIu32 "\r\n", echoTimeMs));
+                    QueueLine(snprintf(s_txLine, sizeof(s_txLine),
+                                       "ECHO_TIMEOUT t_ms=%" PRIu32 " state=%s threshold_mm=%u\r\n",
+                                       echoTimeMs, s_presenceNames[echoPresence], (unsigned)echoThresholdMm));
                 }
                 else
                 {
                     QueueLine(snprintf(s_txLine, sizeof(s_txLine),
-                                       "ECHO t_ms=%" PRIu32 " width_us=%" PRIu32 " distance_mm=%" PRIu32 "\r\n",
-                                       echoTimeMs, echoWidthUs, Ultrasonic_DistanceMm(echoWidthUs)));
+                                       "ECHO t_ms=%" PRIu32 " width_us=%" PRIu32 " distance_mm=%" PRIu32
+                                       " state=%s threshold_mm=%u\r\n",
+                                       echoTimeMs, echoWidthUs, echoDistanceMm, s_presenceNames[echoPresence],
+                                       (unsigned)echoThresholdMm));
                 }
             }
             else if (potPending)

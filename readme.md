@@ -138,3 +138,9 @@ Cada conversión nueva del ADC entra en una ventana móvil de ocho muestras. Al 
 1. Reiniciar y abrir el monitor serial. Las primeras siete líneas `POT` solo muestran `raw`. En la octava aparecen además `avg` y `threshold_cm`.
 2. Girar el potenciómetro hasta ambos extremos y al centro. Tras dejar cada posición estable durante al menos 160 ms, el umbral debe acercarse a 5.0 cm, 30.0 cm y 17.5 cm, respectivamente.
 3. Cambiar el potenciómetro de un extremo al otro y observar que el promedio y el umbral convergen durante varias muestras. Los mensajes `ECHO`, `TICK` y `SW2_PRESS` deben seguir apareciendo.
+
+## Verificación del Hito 3 — Detección integrada
+
+Las líneas de eco incluyen `state` y `threshold_mm`. Antes de completar el promedio de ocho muestras, el umbral indica cero y el estado es `DESCONOCIDA`. Tras dos ecos válidos consecutivos a una distancia igual o menor que el umbral se informa `PRESENCIA`. Dos ecos consecutivos a más de 30 mm por encima del umbral confirman `ZONA_LIBRE`. Dentro de la banda o ante un timeout se conserva el estado confirmado y se reinicia la confirmación pendiente.
+
+Para verificarlo, ajusta el umbral con el potenciómetro y acerca un objeto plano. Luego muévelo dentro de la banda y finalmente retíralo hasta una distancia mayor que el umbral más 30 mm. Comprueba las transiciones en el monitor serial.
