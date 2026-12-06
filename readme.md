@@ -151,7 +151,7 @@ El P3T1755 integrado se lee una vez por segundo en LPI2C0 a 100 kHz, dirección 
 
 ## Verificación del Hito 4 — Perfiles y saludo
 
-Al confirmar con `#`, el firmware compara la entrada completa con los cinco perfiles de la propuesta. Un código registrado muestra `Acceso aprobado` y el saludo en el LCD. Un código incompleto o desconocido muestra `Codigo invalido`. Confirmar en vacío no crea un intento en la consola. Cualquier tecla nueva quita los avisos de acceso. El aviso de código inválido también desaparece por sí solo a los 3 s. El aviso de acceso aprobado se quitará también al completar el cierre de la barrera cuando se integre el ciclo del Hito 6. La UART registra `ACCESS_GRANTED` o `ACCESS_DENIED` y la marca de tiempo de la confirmación.
+Al confirmar con `#`, el firmware compara la entrada completa con los cinco perfiles de la propuesta. Un código registrado muestra `Acceso aprobado` y el saludo en el LCD. Un código incompleto o desconocido muestra `Codigo invalido`. Confirmar en vacío no crea un intento en la consola. Cualquier tecla nueva quita los avisos de acceso. El aviso de código inválido también desaparece por sí solo a los 3 s. El cierre termina la autorización. Durante la cuenta de cierre, el LCD muestra el tiempo restante junto con el saludo si no se ha descartado con una tecla. La UART registra `ACCESS_GRANTED` o `ACCESS_DENIED` y la marca de tiempo de la confirmación.
 
 En placa, confirmar los cinco códigos de demostración y comprobar sus saludos. Incluir uno con cero inicial y otro con letras. Probar también `#` en vacío y una entrada incompleta. Los pasos del Hito 2 que esperaban `CODE_CONFIRMED` corresponden al firmware previo a la validación por perfiles.
 
@@ -180,3 +180,10 @@ Tras confirmar, pulsar SW2 para avanzar 1024 semipasos y esperar `MOTOR_AT_90`. 
 Con el eje alineado a 0°, confirmar con `#`. El LCD muestra `Sin autos` hasta confirmar presencia y luego solicita la contraseña. Una vez abierta la entrada, retirar el objeto conserva lo escrito. Al confirmar un código válido, el LCD muestra el saludo y el motor gira por sí solo a 90°. UART muestra `ACCESS_GRANTED`, `MOTOR_FORWARD` y `MOTOR_AT_90`. Un código rechazado conserva la posición cerrada.
 
 El umbral se fija al autorizar la entrada de código. Para repetir el ensayo de apertura en esta etapa, preparar otra vez el indicador en la marca de cerrado y arrancar desde la referencia. El cierre automático y la pausa se incorporarán en los siguientes commits.
+
+
+## Verificación del Hito 6 — Cierre y nueva autorización
+
+Con la barrera abierta y el objeto presente, comprobar que el motor permanece a 90°. Retirar el objeto dejando una superficie de fondo que devuelva un eco fuera del umbral y la histéresis. Al confirmarse la zona libre, la consola registra `CLOSE_COUNTDOWN` y el LCD muestra la cuenta de 3 s. Si la zona ya está confirmada libre al aprobar la contraseña, la cuenta empieza con esa aprobación.
+
+Si el objeto vuelve durante la cuenta o se pierde un eco, el plazo sigue corriendo. Al vencer, el motor inicia el regreso solo después de alcanzar los 90°. La consola registra `MOTOR_REVERSE` y luego `MOTOR_AT_ZERO`. Durante el cierre se ignoran las teclas. Al llegar a 0°, se vuelve a evaluar la zona con el umbral actual. Si se confirma un objeto, el LCD solicita una contraseña nueva. Si la zona queda libre, muestra `Sin autos`.
