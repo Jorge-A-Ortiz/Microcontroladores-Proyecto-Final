@@ -168,3 +168,9 @@ Para verificarlo en placa, confirma una entrada vacía, acumula cinco fallos y c
 El 28BYJ-48 se controla a través de las entradas IN1 a IN4 del ULN2003 del mapa de conexiones. El firmware usa una secuencia de ocho fases con un semipaso cada 5 ms. Las bobinas quedan desenergizadas al arrancar y después de terminar el recorrido.
 
 Para probar ambos sentidos, alimentar el motor con 5 V y tierra común. Pulsar SW2 una vez y esperar `MOTOR_DONE`. La consola muestra `MOTOR_FORWARD` y el eje gira 64 semipasos. Pulsar SW2 de nuevo para recorrer los mismos pasos en sentido inverso, con el aviso `MOTOR_REVERSE`. Las pulsaciones durante el recorrido se registran por UART sin iniciar otro movimiento. Este recorrido corto sirve para verificar el cableado y la secuencia antes de calibrar las posiciones de 0° y 90°.
+
+## Verificación del Hito 5 — Referencia y recorrido de 90°
+
+Al encender, el LCD muestra `Alinear cerrado` y `Pulse #`. Alinear visualmente el indicador del eje con la marca de cerrado y confirmar con `#` para registrar 0°. En UART aparece `MOTOR_REFERENCE`. Hasta ese momento, SW2 puede registrar pulsaciones pero el eje permanece quieto.
+
+Tras confirmar, pulsar SW2 para avanzar 1024 semipasos y esperar `MOTOR_AT_90`. Pulsar SW2 otra vez para retornar los mismos semipasos y esperar `MOTOR_AT_ZERO`. La posición informada se estima por el número de pasos. Los 1024 semipasos son el punto de partida nominal de un cuarto de vuelta a partir de 4096 por revolución. Comparar el eje con las marcas físicas y ajustar `MotorQuarterTurnSteps` si el giro medido difiere de 90°.

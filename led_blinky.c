@@ -38,7 +38,7 @@ enum
     ReportIntervalMs = 1000U,
     FallbackTemperatureMilliC = 20000,
     AccessMessageMs = 3000U,
-    MotorTestSteps = 64U,
+    MotorQuarterTurnSteps = 1024U,
 };
 
 typedef enum
@@ -48,6 +48,15 @@ typedef enum
     AccessMessageInvalid,
     AccessMessageFull,
 } access_message_t;
+
+typedef enum
+{
+    MotorNeedsReference,
+    MotorAtZero,
+    MotorOpening,
+    MotorAtNinety,
+    MotorClosing,
+} motor_test_state_t;
 
 static volatile uint32_t s_timeMs;
 static volatile uint32_t s_buttonEdges;
@@ -236,7 +245,7 @@ int main(void)
     };
 
     Lcd_Init(0U);
-    ShowCodeEntry(0U);
+    Lcd_SetLines("Alinear cerrado", "Pulse #");
     StartTimebase();
     QueueLine(snprintf(s_txLine, sizeof(s_txLine), "BOOT Hito=5 tick_ms=1 baud=115200\r\n"));
 
@@ -244,7 +253,7 @@ int main(void)
     uint32_t pressCount = 0U;
     uint32_t reportedPresses = 0U;
     uint32_t lastPressMs = 0U;
-    bool motorTestForward = true;
+    motor_test_state_t motorState = MotorNeedsReference;
     const char *pendingMotorEvent = NULL;
     code_entry_t entry = {0};
     access_lockout_t lockout = {0};
@@ -281,19 +290,35 @@ int main(void)
         {
             ++pressCount;
             lastPressMs = nowMs;
-            if (Stepper_Start(MotorTestSteps, motorTestForward, nowMs))
+            if (motorState == MotorAtZero && Stepper_Start(MotorQuarterTurnSteps, true, nowMs))
             {
-                pendingMotorEvent = motorTestForward ? "MOTOR_FORWARD" : "MOTOR_REVERSE";
-                motorTestForward = !motorTestForward;
+                motorState = MotorOpening;
+                pendingMotorEvent = "MOTOR_FORWARD";
+            }
+            else if (motorState == MotorAtNinety && Stepper_Start(MotorQuarterTurnSteps, false, nowMs))
+            {
+                motorState = MotorClosing;
+                pendingMotorEvent = "MOTOR_REVERSE";
             }
         }
 
         if (Stepper_Poll(nowMs))
         {
-            pendingMotorEvent = "MOTOR_DONE";
+            motorState = motorState == MotorOpening ? MotorAtNinety : MotorAtZero;
+            pendingMotorEvent = motorState == MotorAtNinety ? "MOTOR_AT_90" : "MOTOR_AT_ZERO";
         }
 
         char key = Keypad_Poll(nowMs);
+        if (motorState == MotorNeedsReference)
+        {
+            if (key == '#')
+            {
+                motorState = MotorAtZero;
+                pendingMotorEvent = "MOTOR_REFERENCE";
+                ShowCodeEntry(0U);
+            }
+            key = '\0';
+        }
         if (AccessLockout_Expire(&lockout, nowMs))
         {
             pendingAccessEvent = "ACCESS_UNLOCKED";
