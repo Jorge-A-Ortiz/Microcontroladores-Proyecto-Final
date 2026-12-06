@@ -108,7 +108,7 @@ El HD44780 de 16×2 usa el adaptador de la Práctica 2L en `LPI2C3`, a 100 kHz y
 
 1. Conectar el LCD a J5, abrir el monitor serial a 115200 baudios, 8N1, y reiniciar. La pantalla muestra `Ingrese codigo` y `Min. 4 digitos`. La consola registra `BOOT Hito=2` y `LCD_READY`.
 2. Probar los dígitos y las letras A–D. Cada uno agrega un asterisco al LCD. Mantener una tecla presionada debe agregar solo uno. Probar dos teclas juntas y confirmar que se aceptan de nuevo después de soltar ambas.
-3. Escribir seis caracteres e intentar agregar un séptimo. Aparece `Maximo 6` y se conservan los seis caracteres anteriores. Pulsar `*` muestra cinco asteriscos. Si se borra el último, vuelve la indicación `Min. 4 digitos`.
+3. Escribir seis caracteres e intentar agregar un séptimo. El sexto carácter se muestra como el sexto asterisco. Al intentar un séptimo, aparece `Maximo 6` durante 3 s y se conservan los seis anteriores. `*` y `#` siguen disponibles durante el aviso. Pulsar `*` muestra cinco asteriscos. Si se borra el último, vuelve la indicación `Min. 4 digitos`.
 4. Con la entrada vacía, pulsar `#` y comprobar que no aparece una confirmación. Escribir una entrada y pulsar `#`. El LCD muestra `Codigo recibido` y la consola registra `CODE_CONFIRMED` con la longitud de la entrada. El siguiente carácter comienza otra entrada. La comparación con los perfiles y el conteo de intentos se incorporarán en el Hito 4.
 5. Durante la prueba, comprobar que siguen apareciendo `TICK` y los eventos `SW2_PRESS`. Si el LCD se desconecta con el circuito apagado y se vuelve a encender, debe aparecer un único `LCD_ERROR` y la consola debe seguir operativa.
 

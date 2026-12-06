@@ -36,7 +36,7 @@ enum
     ButtonDebounceMs = 30U,
     ReportIntervalMs = 1000U,
     FallbackTemperatureMilliC = 20000,
-    InvalidMessageMs = 3000U,
+    AccessMessageMs = 3000U,
 };
 
 typedef enum
@@ -44,6 +44,7 @@ typedef enum
     AccessMessageNone,
     AccessMessageApproved,
     AccessMessageInvalid,
+    AccessMessageFull,
 } access_message_t;
 
 static volatile uint32_t s_timeMs;
@@ -247,6 +248,7 @@ int main(void)
     const char *pendingAccessEvent = NULL;
     uint32_t confirmationMs = 0U;
     access_message_t accessMessage = AccessMessageNone;
+    uint32_t accessMessageSinceMs = 0U;
     lcd_status_t reportedLcdStatus = LcdPending;
     bool echoPending = false;
     uint32_t echoWidthUs = 0U;
@@ -311,9 +313,12 @@ int main(void)
         {
             key = '\0';
         }
-        if (accessMessage != AccessMessageNone &&
-            (key != '\0' || (accessMessage == AccessMessageInvalid &&
-                             (uint32_t)(nowMs - confirmationMs) >= InvalidMessageMs)))
+        const bool timedMessageExpired =
+            (accessMessage == AccessMessageInvalid || accessMessage == AccessMessageFull) &&
+            (uint32_t)(nowMs - accessMessageSinceMs) >= AccessMessageMs;
+        const bool dismissWithKey = key != '\0' &&
+            (accessMessage != AccessMessageFull || key == '*' || key == '#');
+        if (accessMessage != AccessMessageNone && (timedMessageExpired || dismissWithKey))
         {
             accessMessage = AccessMessageNone;
             ShowCodeEntry(entry.length);
@@ -325,7 +330,12 @@ int main(void)
                 ShowCodeEntry(entry.length);
                 break;
             case CodeEntryFull:
-                Lcd_SetLines("Ingrese codigo", "Maximo 6");
+                if (accessMessage != AccessMessageFull)
+                {
+                    Lcd_SetLines("Ingrese codigo", "Maximo 6");
+                    accessMessage = AccessMessageFull;
+                    accessMessageSinceMs = nowMs;
+                }
                 break;
             case CodeEntryConfirmed:
             {
@@ -357,6 +367,7 @@ int main(void)
                                        lockout.failures, (unsigned)AccessAttemptLimit);
                         Lcd_SetLines("Codigo invalido", attempts);
                         accessMessage = AccessMessageInvalid;
+                        accessMessageSinceMs = nowMs;
                         pendingAccessEvent = "ACCESS_DENIED";
                     }
                 }
