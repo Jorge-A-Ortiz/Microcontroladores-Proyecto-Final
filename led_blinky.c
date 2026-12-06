@@ -21,6 +21,7 @@
 #include "fsl_reset.h"
 #include "keypad.h"
 #include "lcd.h"
+#include "potentiometer.h"
 #include "ultrasonic.h"
 
 enum
@@ -195,6 +196,7 @@ int main(void)
     InitButton();
     Keypad_Init();
     Ultrasonic_Init();
+    const bool potReady = Potentiometer_Init();
     const bool pressedAtBoot = ReadButton();
     button_state_t button = {
         .candidatePressed = pressedAtBoot,
@@ -218,6 +220,10 @@ int main(void)
     bool echoPending = false;
     uint32_t echoWidthUs = 0U;
     uint32_t echoTimeMs = 0U;
+    bool potCalibrationError = !potReady;
+    bool potPending = false;
+    uint16_t potSample = 0U;
+    uint32_t potTimeMs = 0U;
 
     for (;;)
     {
@@ -252,6 +258,12 @@ int main(void)
             echoTimeMs = nowMs;
         }
 
+        if (potReady && Potentiometer_Poll(nowMs, &potSample))
+        {
+            potPending = true;
+            potTimeMs = nowMs;
+        }
+
         const lcd_status_t lcdStatus = Lcd_Poll(nowMs);
         if (s_txOffset == s_txLength)
         {
@@ -279,6 +291,11 @@ int main(void)
                 lastReportMs += ReportIntervalMs;
                 QueueLine(snprintf(s_txLine, sizeof(s_txLine), "TICK t_ms=%" PRIu32 "\r\n", lastReportMs));
             }
+            else if (potCalibrationError)
+            {
+                potCalibrationError = false;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "POT_CAL_ERROR\r\n"));
+            }
             else if (echoPending)
             {
                 echoPending = false;
@@ -292,6 +309,12 @@ int main(void)
                                        "ECHO t_ms=%" PRIu32 " width_us=%" PRIu32 " distance_mm=%" PRIu32 "\r\n",
                                        echoTimeMs, echoWidthUs, Ultrasonic_DistanceMm(echoWidthUs)));
                 }
+            }
+            else if (potPending)
+            {
+                potPending = false;
+                QueueLine(snprintf(s_txLine, sizeof(s_txLine), "POT t_ms=%" PRIu32 " raw=%u\r\n",
+                                   potTimeMs, (unsigned)potSample));
             }
         }
 

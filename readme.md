@@ -122,3 +122,11 @@ El HC-SR04 recibe un pulso TRIG de 12 µs cada 80 ms. El contador de `CTIMER1` c
 2. Colocar un objeto plano frente al sensor. Deben aparecer líneas `ECHO t_ms=... width_us=... distance_mm=...`. Al acercar el objeto, disminuyen el ancho del eco y la distancia.
 3. Orientar el sensor hacia una zona sin un reflector cercano. Si no vuelve un eco en el plazo, debe aparecer `ECHO_TIMEOUT`. Volver a colocar el objeto y comprobar que regresan las lecturas válidas.
 4. Durante las mediciones, comprobar que el LCD sigue aceptando entradas enmascaradas, que SW2 genera un evento por pulsación y que la consola sigue mostrando `TICK`.
+
+## Verificación del Hito 3 — Lectura del potenciómetro
+
+El cursor conectado a J4-2 (`P1_10`) se lee por `ADC1_A8` en modo de 12 bits, con referencia `Alt1`. El firmware dispara una conversión cada 20 ms y consulta el resultado desde el bucle principal. La consola muestra el valor crudo de 0 a 4095.
+
+1. Abrir el monitor serial a 115200 baudios, 8N1. Deben aparecer líneas `POT t_ms=... raw=...` junto con las lecturas de eco.
+2. Girar el potenciómetro hacia ambos extremos y hacia el centro. El valor debe acercarse a 0 y 4095 en los extremos y quedar entre ambos en el centro. Las marcas de tiempo consecutivas deben diferir aproximadamente en 20 ms.
+3. Comprobar que los mensajes `ECHO`, `TICK` y `SW2_PRESS` siguen activos. Si falla la calibración al arrancar, debe aparecer `POT_CAL_ERROR` y las demás funciones deben seguir operando.

@@ -21,6 +21,7 @@ mcux_add_source(
             led_blinky/code_entry.c
             led_blinky/keypad.c
             led_blinky/lcd.c
+            led_blinky/potentiometer.c
             led_blinky/ultrasonic.c
 )
 
